@@ -1,8 +1,8 @@
 const CACHE_PREFIX = 'copilot-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}assets-v3`;
+const CACHE_NAME = `${CACHE_PREFIX}assets-v5`;
 const APP_SHELL = '/';
 const MERMAID_ENTRY = 'https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.esm.min.mjs';
-const GOOGLE_FONTS_STYLESHEET = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block';
+const GOOGLE_FONTS_STYLESHEET = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap';
 
 const APP_ASSETS = [
   '/',
@@ -19,6 +19,7 @@ const APP_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/fonts/material-symbols-rounded.woff2',
   '/js/core/theme.js',
   '/js/core/runtime.js',
   '/js/core/auth.js',
@@ -105,6 +106,7 @@ self.addEventListener('fetch', event => {
       url.pathname === '/app.js' ||
       url.pathname.startsWith('/css/') ||
       url.pathname.startsWith('/js/') ||
+      url.pathname.startsWith('/fonts/') ||
       url.pathname.startsWith('/icons/'));
   const cdnAsset = url.origin !== self.location.origin &&
     CDN_HOSTS.has(url.hostname) &&

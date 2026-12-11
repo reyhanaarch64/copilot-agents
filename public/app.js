@@ -4,9 +4,12 @@
 function boot() {
   const fr = () => document.documentElement.classList.add('fr');
   if (document.fonts && document.fonts.load) {
-    document.fonts.load('24px "Material Symbols Rounded"', 'smart_toy').then(fr, fr);
-    setTimeout(fr, 3000);
-  } else fr();
+    document.fonts.load('24px "Material Symbols Rounded"', 'smart_toy')
+      .then(fonts => {
+        if (fonts.some(font => font.family === 'Material Symbols Rounded')) fr();
+      })
+      .catch(() => {});
+  }
   try {
     if (window.dayjs) {
       if (window.dayjs_plugin_relativeTime) window.dayjs.extend(window.dayjs_plugin_relativeTime);

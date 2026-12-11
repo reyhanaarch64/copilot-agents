@@ -75,7 +75,10 @@ app.get('/manifest.webmanifest', (req, res) => {
     id: '/', name: 'Copilot', short_name: 'Copilot', description: 'Copilot pribadi',
     start_url: '/', scope: '/', display: 'standalone', orientation: 'any', lang: 'id',
     background_color: '#090b14', theme_color: '#101426', categories: ['productivity'],
-    icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }]
+    icons: [
+      { src: '/icons/copilot-robot.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' }
+    ]
   }));
 });
 

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'copilot-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}assets-v5`;
+const CACHE_NAME = `${CACHE_PREFIX}assets-v6`;
 const APP_SHELL = '/';
 const MERMAID_ENTRY = 'https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.esm.min.mjs';
 const GOOGLE_FONTS_STYLESHEET = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap';
@@ -19,6 +19,7 @@ const APP_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/icons/copilot-robot.svg',
   '/fonts/material-symbols-rounded.woff2',
   '/js/core/theme.js',
   '/js/core/runtime.js',

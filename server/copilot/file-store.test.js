@@ -58,6 +58,9 @@ test('stores text files physically, preserves duplicate names, and lists by chat
   assert.equal(firstPage.total, 2);
   assert.equal(firstPage.nextOffset, 1);
   assert.equal((await store.list({ chatId: CHAT, offset: 1, limit: 1 })).nextOffset, null);
+  const usage = store.usage();
+  assert.equal(usage.totalBytes, 10);
+  assert.equal(usage.files.filter(file => file.chatId === CHAT).length, 2);
   assert.equal(await fs.stat(path.join(rootDir, 'text')).then(stat => stat.isDirectory()), true);
 });
 

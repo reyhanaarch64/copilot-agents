@@ -88,6 +88,11 @@ async function run(fn) {
 
 async function api(method, url, body, o) {
   o = o || {};
+  if (CP.offline) {
+    const error = new Error('aksi ini memerlukan koneksi internet');
+    error.status = 0;
+    throw error;
+  }
   const opt = { method, headers: { Authorization: 'Bearer ' + S.token }, signal: o.signal };
   if (body !== undefined) {
     if (body instanceof FormData) opt.body = body;

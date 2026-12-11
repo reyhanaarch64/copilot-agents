@@ -503,6 +503,10 @@ async function deleteSelectedCopilotChats() {
   }
 
   if (deletedIds.includes(CP.active)) setActiveCopilotChat(null);
+  if (window.CopilotFileCache) {
+    await Promise.all(deletedIds.map(id => window.CopilotFileCache.removeChat(id)
+      .catch(error => console.warn('[copilot] cache chat lokal gagal dihapus', id, error))));
+  }
   CP.selectedChatIds.clear();
   CP.chatSelectionMode = false;
   CP.chats = CP.chats.filter(chat => !deletedIds.includes(chat.id));

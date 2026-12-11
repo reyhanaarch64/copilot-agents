@@ -5,7 +5,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { createChatStore, nextChatSequence } = require('./chat-store');
+const { appendChatActivity, createChatStore, nextChatSequence } = require('./chat-store');
+
+test('records the activity sequence floor when old activities are pruned', () => {
+  const chat = { activities: [], contentSeq: 0 };
+  for (let index = 0; index < 1001; index++) {
+    appendChatActivity(chat, { id: String(index) });
+  }
+  assert.equal(chat.activities.length, 1000);
+  assert.equal(chat.activityFloorSeq, 1);
+  assert.equal(chat.contentSeq, 1001);
+});
 
 test('stores each chat in its own SQLite folder and reloads ordered records', t => {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'copilot-chat-store-'));
@@ -47,6 +57,9 @@ test('stores each chat in its own SQLite folder and reloads ordered records', t 
   assert.equal(loaded.events, undefined);
   assert.equal(loaded.running, false);
   assert.equal(loaded.liveAssistant, undefined);
+  const usage = reopened.usage();
+  assert.equal(usage.chats.find(item => item.id === chat.id).bytes > 0, true);
+  assert.equal(usage.totalBytes >= usage.chats.find(item => item.id === chat.id).bytes, true);
   assert.deepEqual(reopened.loadAll().map(item => item.id), [chat.id]);
   reopened.closeAll();
 });

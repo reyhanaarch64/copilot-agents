@@ -472,7 +472,19 @@ function createCopilotFileStore({ rootDir, fsp: fileSystem = fsp, path: pathModu
     }
   }
 
-  return { add, get, getPath, list, remove, readText, extractArchive, getFileType };
+  function usage() {
+    const files = entries.filter(entry => entry.available).map(entry => ({
+      id: entry.id,
+      chatId: entry.chatId || null,
+      bytes: Number.isSafeInteger(entry.size) && entry.size > 0 ? entry.size : 0
+    }));
+    return {
+      totalBytes: files.reduce((total, file) => total + file.bytes, 0),
+      files
+    };
+  }
+
+  return { add, get, getPath, list, remove, readText, extractArchive, getFileType, usage };
 }
 
 module.exports = {

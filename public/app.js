@@ -17,12 +17,33 @@ function boot() {
   document.title = 'Copilot';
   wire();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  window.addEventListener('offline', () => {
+    CP.offline = true;
+    $('#copilotAuthText').textContent = 'offline · histori dan gambar tersimpan tetap bisa dibuka';
+    updateCopilotControls();
+  });
+  window.addEventListener('online', () => {
+    if (!CP.offline) return;
+    const reopenChat = CP.screen === 'chat' && !CP.autoOpenLastChat;
+    CP.offline = false;
+    loadCopilot().then(() => {
+      if (reopenChat && CP.active) return loadCopilotChat(CP.active, { quiet: true });
+    });
+  });
   if (!S.token) { showLogin(); return; }
   api('GET', '/ping', undefined, { quiet: true }).then(d => {
     S.scope = d.scope;
     showApp();
     setView('copilot');
-  }).catch(e => showLogin(e.status === 401 ? 'Sesi habis, masuk lagi' : e.message));
+  }).catch(e => {
+    if (!e.status && window.CopilotFileCache) {
+      CP.offline = true;
+      showApp();
+      setView('copilot');
+      return;
+    }
+    showLogin(e.status === 401 ? 'Sesi habis, masuk lagi' : e.message);
+  });
 }
 
 boot();

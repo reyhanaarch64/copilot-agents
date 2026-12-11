@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { defineTool } = require('@github/copilot-sdk');
 const { normalizePublicUrl } = require('./public-web');
 const { MAX_MEDIA_BYTES, mediaTypeForPath } = require('./media-store');
-const { nextChatSequence } = require('./chat-store');
+const { appendChatActivity } = require('./chat-store');
 
 const VISUALIZATION_TYPES = new Set([
   'heading', 'text', 'rich_text', 'diagram', 'svg', 'html_render', 'icon', 'motion', 'divider', 'metric', 'progress',
@@ -1032,17 +1032,19 @@ function createCopilotTools(deps) {
             kind: 'visualization',
             id,
             turnId: chat.activeTurnId || null,
-            seq: nextChatSequence(chat),
             startedAt: at,
             spec
           };
           const previousActivities = chat.activities;
+          const previousActivityFloorSeq = chat.activityFloorSeq;
           const previousUpdatedAt = chat.updatedAt;
-          chat.activities = [...(Array.isArray(previousActivities) ? previousActivities : []), activity].slice(-1000);
+          chat.activities = Array.isArray(previousActivities) ? [...previousActivities] : [];
+          appendChatActivity(chat, activity);
           chat.updatedAt = at;
           try { saveStore(chat); }
           catch (error) {
             chat.activities = previousActivities;
+            chat.activityFloorSeq = previousActivityFloorSeq;
             chat.updatedAt = previousUpdatedAt;
             await cleanupAssets(error);
           }

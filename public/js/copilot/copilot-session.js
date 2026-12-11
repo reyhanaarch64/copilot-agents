@@ -1,12 +1,47 @@
 async function loadCopilotChat(id, options = {}) {
   const loadSeq = ++CP.chatLoadSeq;
+  let cached = null;
+  if (window.CopilotFileCache) {
+    try { cached = await window.CopilotFileCache.getChat(id); }
+    catch (error) { console.warn('[copilot] cache chat lokal gagal dibaca', error); }
+  }
+  if (cached && loadSeq === CP.chatLoadSeq) {
+    setActiveCopilotChat(cached.id);
+    showCopilotScreen('chat');
+    CP.after = cached.eventSeq || 0;
+    CP.replayUntil = 0;
+    CP.replayAssistantThroughSeq = 0;
+    renderCopilotHistory(cached);
+    renderCopilotChats();
+    updateCopilotControls();
+  }
   try {
-    const chat = await api('GET', '/copilot/chats/' + encodeURIComponent(id));
+    const path = '/copilot/chats/' + encodeURIComponent(id);
+    const url = cached
+      ? path + '?ifUpdatedAt=' + encodeURIComponent(cached.updatedAt || 0) +
+        '&ifEventSeq=' + encodeURIComponent(cached.eventSeq || 0) +
+        '&ifContentRevision=' + encodeURIComponent(cached.contentRevision || 0) +
+        '&sinceContentSeq=' + encodeURIComponent(cached.contentSeq || 0) +
+        '&sinceUpdatedAt=' + encodeURIComponent(cached.updatedAt || 0)
+      : path;
+    let chat = await api('GET', url);
     if (loadSeq !== CP.chatLoadSeq) return;
+    if (chat.fullRequired) chat = await api('GET', path);
+    else if (chat.delta && cached) chat = mergeCopilotChatDelta(cached, chat);
     const listedChat = CP.chats.find(item => item.id === chat.id);
     if (listedChat) {
       listedChat.running = !!chat.running;
       listedChat.stopping = !!chat.stopping;
+    }
+    if (chat.unchanged && cached) {
+      setActiveCopilotChat(chat.id);
+      showCopilotScreen('chat');
+      CP.after = chat.running ? Math.max(0, chat.turnStartSeq - 1) : chat.eventSeq;
+      CP.replayUntil = chat.running ? chat.eventSeq : 0;
+      CP.replayAssistantThroughSeq = 0;
+      updateCopilotControls();
+      if (chat.running) await copilotPoll();
+      return;
     }
     setActiveCopilotChat(chat.id);
     showCopilotScreen('chat');
@@ -16,18 +51,47 @@ async function loadCopilotChat(id, options = {}) {
     renderCopilotHistory(chat);
     renderCopilotChats();
     updateCopilotControls();
+    if (window.CopilotFileCache) {
+      window.CopilotFileCache.putChat(chat)
+        .catch(error => console.warn('[copilot] cache chat lokal gagal disimpan', error));
+      void cacheCopilotChatImages(chat);
+    }
     if (chat.running) await copilotPoll();
   } catch (e) {
-    if (loadSeq === CP.chatLoadSeq && !options.quiet) {
+    if (loadSeq === CP.chatLoadSeq && cached && !e.status) {
+      CP.offline = true;
+      $('#copilotAuthText').textContent = 'offline · menampilkan percakapan yang tersimpan di perangkat ini';
+      updateCopilotControls();
+    } else if (loadSeq === CP.chatLoadSeq && !options.quiet) {
       toast(e.message || 'Chat Copilot gagal dibuka', 'err');
     }
   }
+}
+function mergeCopilotChatDelta(cached, delta) {
+  const keyed = items => new Map(items.map((item, index) => {
+    const seq = Number.isSafeInteger(item.seq) ? item.seq : index + 1;
+    return [seq, Number.isSafeInteger(item.seq) ? item : { ...item, seq }];
+  }));
+  const messages = keyed(cached.messages || []);
+  const activities = keyed(cached.activities || []);
+  (delta.messages || []).forEach(message => messages.set(message.seq, message));
+  (delta.activities || []).forEach(activity => activities.set(activity.seq, activity));
+  const merged = {
+    ...cached,
+    ...delta,
+    delta: false,
+    messages: [...messages.values()].sort((a, b) => a.seq - b.seq),
+    activities: [...activities.values()].sort((a, b) => a.seq - b.seq)
+  };
+  merged.uiMessages = window.projectCopilotChatMessages(merged.messages, merged.activities);
+  return merged;
 }
 async function loadCopilot() {
   if (CP.loading) return;
   CP.loading = true;
   try {
     const status = await api('GET', '/copilot/status');
+    CP.offline = false;
     CP.authenticated = !!status.authenticated;
     CP.scope = status.scope;
     CP.accounts = Array.isArray(status.accounts) ? status.accounts : [];
@@ -73,6 +137,42 @@ async function loadCopilot() {
     if (CP.autoOpenLastChat && CP.active) await loadCopilotChat(CP.active);
     else showCopilotScreen('home');
   } catch (e) {
+    if (!e.status && window.CopilotFileCache) {
+      try {
+        const cachedChats = await window.CopilotFileCache.listChats();
+        if (cachedChats.length) {
+          CP.offline = true;
+          CP.chats = cachedChats.map(chat => {
+            const lastMessage = [...(chat.messages || [])].reverse()
+              .find(message => message.role === 'user' || message.role === 'assistant');
+            return {
+              id: chat.id,
+              title: chat.title || 'Chat baru',
+              updatedAt: chat.updatedAt || chat.cachedAt,
+              lastMessageAt: lastMessage && lastMessage.at,
+              preview: lastMessage && typeof lastMessage.content === 'string'
+                ? lastMessage.content.replace(/\s+/g, ' ').slice(0, 180)
+                : '',
+              running: false
+            };
+          }).sort((a, b) => b.updatedAt - a.updatedAt);
+          CP.loaded = true;
+          CP.authenticated = false;
+          $('#copilotAuthText').textContent = 'offline · menampilkan percakapan yang tersimpan di perangkat ini';
+          $('#copilotAuth').classList.add('warning');
+          if (!CP.active || !CP.chats.some(chat => chat.id === CP.active)) {
+            setActiveCopilotChat(CP.chats[0].id);
+          }
+          renderCopilotChats();
+          updateCopilotControls();
+          if (CP.autoOpenLastChat && CP.active) await loadCopilotChat(CP.active, { quiet: true });
+          else showCopilotScreen('home');
+          return;
+        }
+      } catch (cacheError) {
+        console.warn('[copilot] daftar chat lokal gagal dibaca', cacheError);
+      }
+    }
     $('#copilotAuthText').textContent = e.message || 'Tidak dapat memeriksa login Copilot.';
     $('#copilotAuth').classList.add('warning');
   } finally {
@@ -323,6 +423,24 @@ async function cancelCopilotLogin() {
     updateCopilotControls();
   }
 }
+async function refreshCopilotChatCache(id) {
+  if (!window.CopilotFileCache) return;
+  const cached = await window.CopilotFileCache.getChat(id);
+  const path = '/copilot/chats/' + encodeURIComponent(id);
+  const url = cached
+    ? path + '?ifUpdatedAt=' + encodeURIComponent(cached.updatedAt || 0) +
+      '&ifEventSeq=' + encodeURIComponent(cached.eventSeq || 0) +
+      '&ifContentRevision=' + encodeURIComponent(cached.contentRevision || 0) +
+      '&sinceContentSeq=' + encodeURIComponent(cached.contentSeq || 0) +
+      '&sinceUpdatedAt=' + encodeURIComponent(cached.updatedAt || 0)
+    : path;
+  let chat = await api('GET', url);
+  if (chat.unchanged) return;
+  if (chat.fullRequired) chat = await api('GET', path);
+  else if (chat.delta && cached) chat = mergeCopilotChatDelta(cached, chat);
+  await window.CopilotFileCache.putChat(chat);
+  void cacheCopilotChatImages(chat);
+}
 async function copilotPoll() {
   if (CP.polling || S.view !== 'copilot' || CP.screen !== 'chat' || !CP.active) return;
   CP.polling = true;
@@ -343,6 +461,8 @@ async function copilotPoll() {
       CP.chats = data.chats || [];
       renderCopilotChats();
       updateCopilotControls();
+      refreshCopilotChatCache(id)
+        .catch(error => console.warn('[copilot] cache chat lokal gagal disinkronkan', error));
     }
   } catch (e) {
     if (e.status !== 404) $('#copilotAuthText').textContent = e.message || 'Koneksi Copilot terputus.';

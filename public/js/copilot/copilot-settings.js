@@ -5,20 +5,20 @@ function updateCopilotControls() {
   const isRunning = !!chat?.running;
   const isStopping = !!chat?.stopping || CP.stoppingChatId === CP.active;
   const send = $('#copilotSend');
-  $('#copilotDelete').disabled = !chatOpen || CP.busy || CP.uploadingFiles || !!chat?.running;
-  $('#copilotInput').disabled = !chatOpen || !CP.authenticated || CP.busy || !!chat?.running;
+  $('#copilotDelete').disabled = CP.offline || !chatOpen || CP.busy || CP.uploadingFiles || !!chat?.running;
+  $('#copilotInput').disabled = CP.offline || !chatOpen || !CP.authenticated || CP.busy || !!chat?.running;
   send.classList.toggle('stopping', isRunning);
   send.title = isRunning ? (isStopping ? 'Menghentikan respons…' : 'Hentikan respons') : 'Kirim';
   send.setAttribute('aria-label', send.title);
   $('.ms', send).textContent = isRunning ? 'stop_circle' : 'send';
   send.disabled = isRunning
-    ? !chatOpen || !CP.authenticated || isStopping
+    ? CP.offline || !chatOpen || !CP.authenticated || isStopping
     : $('#copilotInput').disabled || CP.uploadingFiles;
-  $('#copilotPlus').disabled = !chatOpen || !CP.authenticated || CP.loading || CP.busy ||
+  $('#copilotPlus').disabled = CP.offline || !chatOpen || !CP.authenticated || CP.loading || CP.busy ||
     CP.uploadingFiles || !!chat?.running;
-  $('#copilotNew').disabled = !CP.authenticated || CP.busy || CP.uploadingFiles || !!CP.loading;
-  $('#copilotHomeNewChat').disabled = !CP.authenticated || CP.busy || CP.uploadingFiles || !!CP.loading;
-  $('#copilotLogin').disabled = !!CP.loading || CP.loginStarting || !!CP.loginJobId;
+  $('#copilotNew').disabled = CP.offline || !CP.authenticated || CP.busy || CP.uploadingFiles || !!CP.loading;
+  $('#copilotHomeNewChat').disabled = CP.offline || !CP.authenticated || CP.busy || CP.uploadingFiles || !!CP.loading;
+  $('#copilotLogin').disabled = CP.offline || !!CP.loading || CP.loginStarting || !!CP.loginJobId;
   $('#copilotLogin').classList.toggle('hidden', CP.authenticated);
   const allowAll = CP.settings && CP.settings.approvalMode === 'allowAll';
   const scopeText = CP.scope ? 'Scope ' + CP.scope : '';
@@ -29,14 +29,95 @@ function updateCopilotControls() {
   $('#copilotScope').title = allowAll
     ? 'Mode izinkan semua tool aktif: shell dan MCP jalan tanpa konfirmasi'
     : (CP.scope ? 'Scope filesystem: ' + CP.scope : '');
-  const statusText = CP.authenticated ? 'Copilot terhubung' : 'Login diperlukan';
+  const statusText = CP.offline ? 'Offline · hanya baca'
+    : CP.authenticated ? 'Copilot terhubung' : 'Login diperlukan';
   $('#copilotTopStatus').textContent = statusText;
   $('#copilotSidebarStatus').textContent = statusText;
   $('#copilotDashboardScope').textContent = CP.scope || '—';
+  $('#copilotMessages').querySelectorAll('.copilot-approval-actions button').forEach(button => {
+    button.disabled = CP.offline;
+  });
+  $('#copilotMessages').querySelectorAll(
+    '.copilot-visualization button, .copilot-mcp-inline-approval button'
+  ).forEach(button => { button.disabled = CP.offline; });
+}
+function formatCopilotBytes(value) {
+  if (!Number.isFinite(value) || value <= 0) return '0 b';
+  const units = ['b', 'kb', 'mb', 'gb', 'tb'];
+  let amount = value;
+  let unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) {
+    amount /= 1024;
+    unit++;
+  }
+  return amount.toFixed(unit === 0 || amount >= 10 ? 0 : 1) + ' ' + units[unit];
+}
+async function updateCopilotStorage(content) {
+  content.replaceChildren(h('div', 'copilot-settings-loading', 'Menghitung pemakaian storage…'));
+  let estimate = null;
+  let local = null;
+  let server = null;
+  const errors = [];
+  try {
+    if (navigator.storage && navigator.storage.estimate) estimate = await navigator.storage.estimate();
+  } catch (error) { errors.push(error.message || 'estimasi storage browser gagal'); }
+  try {
+    if (window.CopilotFileCache) local = await window.CopilotFileCache.usage();
+  } catch (error) { errors.push(error.message || 'cache lokal gagal dibaca'); }
+  if (!CP.offline) {
+    try { server = await api('GET', '/copilot/storage'); }
+    catch (error) { errors.push(error.message || 'ukuran server gagal dibaca'); }
+  }
+  const imageBytes = new Map((local?.images || []).map(image => [image.id, image.bytes]));
+  const localChats = new Map((local?.chats || []).map(chat => [chat.id, {
+    title: chat.title || 'Chat',
+    bytes: chat.bytes + chat.imageIds.reduce((total, id) => total + (imageBytes.get(id) || 0), 0)
+  }]));
+  const serverChats = new Map((server?.chats || []).map(chat => [chat.id, chat]));
+  const allIds = new Set([...localChats.keys(), ...serverChats.keys()]);
+  const rows = [...allIds].map(id => ({
+    title: serverChats.get(id)?.title || localChats.get(id)?.title || 'Chat',
+    localBytes: localChats.get(id)?.bytes || 0,
+    serverBytes: serverChats.get(id)?.bytes || 0
+  })).sort((a, b) => a.title.localeCompare(b.title, 'id'));
+  const summary = h('div', 'copilot-storage-summary');
+  summary.append(
+    h('div', 'copilot-storage-total', 'lokal · ' +
+      formatCopilotBytes(estimate?.usage ?? ((local?.imageBytes || 0) +
+        (local?.chats || []).reduce((total, chat) => total + chat.bytes, 0)))),
+    h('div', 'copilot-storage-total', 'server · ' +
+      (server ? formatCopilotBytes(server.server.totalBytes) : 'perlu koneksi'))
+  );
+  const list = h('div', 'copilot-storage-chat-list');
+  rows.forEach(row => {
+    const item = h('div', 'copilot-storage-chat');
+    item.append(
+      h('strong', null, row.title),
+      h('span', null, 'lokal · ' + formatCopilotBytes(row.localBytes)),
+      h('span', null, 'server · ' + (server ? formatCopilotBytes(row.serverBytes) : '—'))
+    );
+    list.append(item);
+  });
+  content.replaceChildren(summary, list);
+  if (errors.length) content.append(h('small', 'copilot-settings-hint', errors.join(' · ')));
+}
+function copilotStorageSection() {
+  const section = h('section', 'copilot-settings-section');
+  section.append(h('h2', 'copilot-settings-section-title', 'Penyimpanan'));
+  section.append(h('p', 'copilot-settings-hint',
+    'Lokal mencakup data origin web di browser; server mencakup database chat dan file chat.'));
+  const content = h('div', 'copilot-storage-content');
+  section.append(content);
+  void updateCopilotStorage(content);
+  return section;
 }
 async function openCopilotSettings() {
   showCopilotScreen('settings');
   const content = $('#copilotSettingsContent');
+  if (CP.offline) {
+    content.replaceChildren(copilotStorageSection());
+    return;
+  }
   content.replaceChildren(h('div', 'copilot-settings-loading', 'Memuat pengaturan…'));
   try {
     const result = await api('GET', '/copilot/settings');
@@ -135,7 +216,7 @@ async function openCopilotSettings() {
       hint, language.field, verbosity.field, approvalMode.field, maxBrowserTabs.field,
       autoInspection.field, autoChecks.field, customLabel
     );
-    form.append(navigationSection, privacySection, behaviorSection, save);
+    form.append(navigationSection, privacySection, behaviorSection, copilotStorageSection(), save);
     content.replaceChildren(form);
     save.onclick = async () => {
       save.disabled = true;

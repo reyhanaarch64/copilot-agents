@@ -47,7 +47,8 @@ function createRouteHarness(chat, options = {}) {
     fileStore: options.fileStore,
     mediaStore: options.mediaStore,
     tickets: options.tickets,
-    TICKET_MS: options.TICKET_MS
+    TICKET_MS: options.TICKET_MS,
+    chatStore: options.chatStore
   });
   return routes;
 }
@@ -85,6 +86,98 @@ test('chat list includes a compact preview and timestamp for the latest message'
   assert.equal(response.value.chats[0].accountId, 'primary');
   assert.equal(response.value.chats[0].preview, 'latest reply');
   assert.equal(response.value.chats[0].lastMessageAt, 1500);
+});
+
+test('chat revalidation returns status metadata without replaying unchanged history', async () => {
+  const chat = {
+    id: 'r'.repeat(24),
+    title: 'Cached chat',
+    updatedAt: 1234,
+    contentRevision: 5,
+    eventSeq: 7,
+    running: false,
+    stopRequested: false,
+    events: [],
+    messages: [{ role: 'user', content: 'private history' }],
+    activities: []
+  };
+  const routes = createRouteHarness(chat);
+  const response = { json(value) { this.value = value; } };
+  await routes.get('GET /api/copilot/chats/:id')({
+    params: { id: chat.id },
+    query: { ifUpdatedAt: '1234', ifEventSeq: '7', ifContentRevision: '5' }
+  }, response);
+  assert.equal(response.value.unchanged, true);
+  assert.equal(response.value.eventSeq, 7);
+  assert.equal('messages' in response.value, false);
+  assert.equal('uiMessages' in response.value, false);
+});
+
+test('chat delta returns only content after the local sequence cursor', async () => {
+  const chat = {
+    id: 'd'.repeat(24),
+    title: 'Delta chat',
+    updatedAt: 3000,
+    contentSeq: 4,
+    contentRevision: 8,
+    eventSeq: 12,
+    running: false,
+    stopRequested: false,
+    events: [],
+    messages: [
+      { role: 'user', content: 'old', seq: 1 },
+      { role: 'assistant', content: 'old reply', seq: 2 },
+      { role: 'user', content: 'new', seq: 3 }
+    ],
+    activities: [{ id: 'cmd', kind: 'command', seq: 4, endedAt: 2800, command: 'ls' }]
+  };
+  const routes = createRouteHarness(chat);
+  const response = { json(value) { this.value = value; } };
+  await routes.get('GET /api/copilot/chats/:id')({
+    params: { id: chat.id },
+    query: { sinceContentSeq: '2', sinceUpdatedAt: '2000' }
+  }, response);
+  assert.equal(response.value.delta, true);
+  assert.deepEqual(response.value.messages.map(message => message.content), ['new']);
+  assert.deepEqual(response.value.activities.map(activity => activity.id), ['cmd']);
+});
+
+test('chat delta falls back to a snapshot when the activity history was pruned', async () => {
+  const chat = {
+    id: 'f'.repeat(24),
+    title: 'Pruned activity chat',
+    updatedAt: 3000,
+    contentSeq: 1100,
+    contentRevision: 8,
+    eventSeq: 12,
+    activityFloorSeq: 100,
+    running: false,
+    stopRequested: false,
+    events: [],
+    messages: [{ role: 'user', content: 'retained', seq: 1 }],
+    activities: [{ id: 'recent', kind: 'command', seq: 101, endedAt: 2800 }]
+  };
+  const routes = createRouteHarness(chat);
+  const response = { json(value) { this.value = value; } };
+  await routes.get('GET /api/copilot/chats/:id')({
+    params: { id: chat.id },
+    query: { sinceContentSeq: '50', sinceUpdatedAt: '2000' }
+  }, response);
+  assert.equal(response.value.fullRequired, true);
+});
+
+test('storage report separates chat database bytes and associated file bytes', async () => {
+  const chat = { id: 's'.repeat(24), title: 'Storage chat' };
+  const routes = createRouteHarness(chat, {
+    chatStore: { usage: () => ({ totalBytes: 120, chats: [{ id: chat.id, bytes: 100 }] }) },
+    fileStore: { usage: () => ({ totalBytes: 20, files: [{ chatId: chat.id, bytes: 20 }] }) }
+  });
+  const response = { json(value) { this.value = value; } };
+  await routes.get('GET /api/copilot/storage')({}, response);
+  assert.equal(response.value.server.totalBytes, 140);
+  assert.deepEqual(response.value.chats[0], {
+    id: chat.id, title: 'Storage chat', databaseBytes: 100, fileBytes: 20, bytes: 120
+  });
 });
 
 test('message sends attach images and documents but only reference stored videos and archives', async () => {

@@ -100,6 +100,10 @@ async function deleteCopilotChat() {
   if (!CP.active || !(await confirmD('Hapus chat?', 'Riwayat chat dan aktivitasnya akan dihapus.', 'Hapus', true))) return;
   try {
     await api('DELETE', '/copilot/chats/' + encodeURIComponent(CP.active));
+    if (window.CopilotFileCache) {
+      await window.CopilotFileCache.removeChat(CP.active)
+        .catch(error => console.warn('[copilot] cache chat lokal gagal dihapus', error));
+    }
     setActiveCopilotChat(null);
     await loadCopilot();
   } catch (e) {

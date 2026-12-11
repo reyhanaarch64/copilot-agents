@@ -172,13 +172,25 @@ function registerCopilotChatRoutes(app, deps) {
   const { wrap, HttpError, guard, MAX_PROMPT, MAX_FILE, path, fsp, store, createChatRecord,
     getChat, approvals, getClient, sessions, saveStore, emit, getSession, crypto,
     assertSessionConfigReady, indexDatabase, mediaStore, fileStore, browserService, tickets,
-    TICKET_MS, scope, chatStore, nextChatSequence } = deps;
+    TICKET_MS, scope, chatStore, nextChatSequence, appendChatActivity } = deps;
   const sequenceChatItem = typeof nextChatSequence === 'function'
     ? nextChatSequence
     : chat => {
       chat.contentSeq = (Number.isSafeInteger(chat.contentSeq) ? chat.contentSeq : 0) + 1;
       return chat.contentSeq;
     };
+  const addChatActivity = (chat, activity) => {
+    chat.activities = Array.isArray(chat.activities) ? [...chat.activities] : [];
+    if (typeof appendChatActivity === 'function') return appendChatActivity(chat, activity);
+    if (!Number.isSafeInteger(activity.seq)) activity.seq = sequenceChatItem(chat);
+    chat.activities.push(activity);
+    if (chat.activities.length > 1000) {
+      const removed = chat.activities.splice(0, chat.activities.length - 1000);
+      chat.activityFloorSeq = Math.max(chat.activityFloorSeq || 0,
+        ...removed.map(item => Number.isSafeInteger(item.seq) ? item.seq : 0));
+    }
+    return activity;
+  };
   const maxInlineMediaBytes = MAX_MEDIA_BYTES;
   const mediaTicketMs = 60 * 60 * 1000;
   app.get('/api/copilot/file-suggestions', wrap(async (req, res) => {
@@ -381,6 +393,36 @@ function registerCopilotChatRoutes(app, deps) {
     });
   }));
 
+  app.get('/api/copilot/storage', wrap(async (req, res) => {
+    const databaseUsage = chatStore && typeof chatStore.usage === 'function'
+      ? chatStore.usage()
+      : { totalBytes: 0, chats: [] };
+    const fileUsage = fileStore && typeof fileStore.usage === 'function'
+      ? fileStore.usage()
+      : { totalBytes: 0, files: [] };
+    const databaseBytes = new Map(databaseUsage.chats.map(chat => [chat.id, chat.bytes]));
+    const fileBytes = new Map();
+    for (const file of fileUsage.files) {
+      if (!file.chatId) continue;
+      fileBytes.set(file.chatId, (fileBytes.get(file.chatId) || 0) + file.bytes);
+    }
+    const chats = store.chats.map(chat => ({
+      id: chat.id,
+      title: chat.title || 'Chat baru',
+      databaseBytes: databaseBytes.get(chat.id) || 0,
+      fileBytes: fileBytes.get(chat.id) || 0,
+      bytes: (databaseBytes.get(chat.id) || 0) + (fileBytes.get(chat.id) || 0)
+    }));
+    res.json({
+      server: {
+        totalBytes: databaseUsage.totalBytes + fileUsage.totalBytes,
+        chatDatabaseBytes: databaseUsage.totalBytes,
+        fileBytes: fileUsage.totalBytes
+      },
+      chats
+    });
+  }));
+
   app.post('/api/copilot/chats', wrap(async (req, res) => {
     assertSessionConfigReady();
     const chat = await createChatRecord();
@@ -409,6 +451,96 @@ function registerCopilotChatRoutes(app, deps) {
 
   app.get('/api/copilot/chats/:id', wrap(async (req, res) => {
     const chat = getChat(req.params.id);
+    const ifUpdatedAt = Number.parseInt((req.query || {}).ifUpdatedAt, 10);
+    const ifEventSeq = Number.parseInt((req.query || {}).ifEventSeq, 10);
+    const ifContentRevision = Number.parseInt((req.query || {}).ifContentRevision, 10);
+    if (Number.isSafeInteger(ifContentRevision) &&
+        ifContentRevision === (Number.isSafeInteger(chat.contentRevision) ? chat.contentRevision : 0) &&
+        Number.isSafeInteger(ifUpdatedAt) && ifUpdatedAt === chat.updatedAt &&
+        Number.isSafeInteger(ifEventSeq) && ifEventSeq === chat.eventSeq) {
+      const turnStart = chat.running
+        ? [...chat.events].reverse().find(event => event.type === 'turn_start')
+        : null;
+      res.json({
+        id: chat.id,
+        title: chat.title,
+        directory: chat.directory || null,
+        updatedAt: chat.updatedAt,
+        contentRevision: chat.contentRevision || 0,
+        unchanged: true,
+        running: !!chat.running,
+        stopping: !!chat.stopRequested,
+        eventSeq: chat.eventSeq,
+        turnStartSeq: turnStart ? turnStart.seq : chat.eventSeq
+      });
+      return;
+    }
+    const sinceContentSeq = Number.parseInt((req.query || {}).sinceContentSeq, 10);
+    const sinceUpdatedAt = Number.parseInt((req.query || {}).sinceUpdatedAt, 10);
+    if (Number.isSafeInteger(sinceContentSeq) && sinceContentSeq >= 0 &&
+        Number.isSafeInteger(sinceUpdatedAt) && sinceUpdatedAt >= 0) {
+      const currentSequences = [
+        ...(chat.messages || []).map(message => message.seq),
+        ...(chat.activities || []).map(activity => activity.seq)
+      ].filter(Number.isSafeInteger);
+      const minSequence = currentSequences.length ? Math.min(...currentSequences) : 0;
+      if ((minSequence && sinceContentSeq < minSequence - 1) ||
+          sinceContentSeq < (chat.activityFloorSeq || 0)) {
+        res.json({ id: chat.id, fullRequired: true });
+        return;
+      }
+      const messages = await Promise.all((chat.messages || [])
+        .filter(message => message.seq > sinceContentSeq)
+        .map(async message => ({
+          ...message,
+          files: Array.isArray(message.files) ? await Promise.all(message.files.map(async file => {
+            const current = fileStore && await fileStore.getPath(file.id);
+            return {
+              ...(current ? fileStore.get(file.id) || { ...file, available: false } : { ...file, available: false }),
+              ...(file.source === 'mention' ? { source: 'mention' } : {})
+            };
+          })) : []
+        })));
+      const activities = chat.activities
+        .filter(activity => activity.seq > sinceContentSeq || activity.running ||
+          (Number.isSafeInteger(activity.endedAt) && activity.endedAt >= sinceUpdatedAt))
+        .map(activity => activity.kind === 'visualization'
+          ? { ...activity, spec: publicVisualizationSpec(activity.spec) }
+          : activity);
+      const turnStart = chat.running
+        ? [...chat.events].reverse().find(event => event.type === 'turn_start')
+        : null;
+      const persistedAssistantMessages = (chat.messages || []).filter(message =>
+        message.role === 'assistant' && message.turnId === chat.activeTurnId
+      );
+      const replayAssistantThroughSeq = chat.running
+        ? [...chat.events].reverse().find(event => {
+          if (event.type !== 'assistant_final' || !event.data ||
+              event.data.turnId !== chat.activeTurnId) return false;
+          return event.data.messageId
+            ? persistedAssistantMessages.some(message => message.messageId === event.data.messageId)
+            : persistedAssistantMessages.some(message => message.content === event.data.content);
+        })?.seq || 0
+        : 0;
+      res.json({
+        id: chat.id,
+        title: chat.title,
+        directory: chat.directory || null,
+        updatedAt: chat.updatedAt,
+        contentSeq: chat.contentSeq || 0,
+        contentRevision: chat.contentRevision || 0,
+        delta: true,
+        messages,
+        activities,
+        running: !!chat.running,
+        stopping: !!chat.stopRequested,
+        liveAssistant: chat.liveAssistant,
+        eventSeq: chat.eventSeq,
+        turnStartSeq: turnStart ? turnStart.seq : chat.eventSeq,
+        replayAssistantThroughSeq
+      });
+      return;
+    }
     const turnStart = chat.running
       ? [...chat.events].reverse().find(event => event.type === 'turn_start')
       : null;
@@ -443,6 +575,8 @@ function registerCopilotChatRoutes(app, deps) {
       directory: chat.directory || null,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,
+      contentSeq: chat.contentSeq || 0,
+      contentRevision: chat.contentRevision || 0,
       messages,
       activities,
       uiMessages: projectChatMessages(messages, activities),
@@ -557,17 +691,18 @@ function registerCopilotChatRoutes(app, deps) {
       visualizationId: visualization.id,
       quizId: quiz.id,
       result,
-      startedAt: at,
-      seq: sequenceChatItem(chat)
+      startedAt: at
     };
     const previousActivities = chat.activities;
     const previousUpdatedAt = chat.updatedAt;
-    const previousContentSeq = chat.contentSeq - 1;
-    chat.activities = [...chat.activities, activity].slice(-1000);
+    const previousContentSeq = chat.contentSeq;
+    const previousActivityFloorSeq = chat.activityFloorSeq;
+    addChatActivity(chat, activity);
     chat.updatedAt = at;
     try { saveStore(chat); }
     catch (error) {
       chat.activities = previousActivities;
+      chat.activityFloorSeq = previousActivityFloorSeq;
       chat.updatedAt = previousUpdatedAt;
       chat.contentSeq = previousContentSeq;
       try { await indexDatabase.remove(chat.id, recordKey); }
@@ -680,6 +815,7 @@ function registerCopilotChatRoutes(app, deps) {
     const previousMessages = chat.messages;
     const previousActivities = chat.activities;
     const previousContentSeq = chat.contentSeq;
+    const previousActivityFloorSeq = chat.activityFloorSeq;
     const sentAt = Date.now();
     const timeContext = buildTimeContext(chat, sentAt, timezoneOffset);
     const stoppedContext = chat.pendingUserStopContext
@@ -703,8 +839,7 @@ function registerCopilotChatRoutes(app, deps) {
     }];
     chat.activities = Array.isArray(chat.activities) ? chat.activities : [];
     if (extraActivity) {
-      extraActivity.seq = sequenceChatItem(chat);
-      chat.activities = [...chat.activities, extraActivity].slice(-1000);
+      addChatActivity(chat, extraActivity);
     }
     chat.updatedAt = Date.now();
     chat.running = true;
@@ -716,6 +851,7 @@ function registerCopilotChatRoutes(app, deps) {
     catch (error) {
       chat.messages = previousMessages;
       chat.activities = previousActivities;
+      chat.activityFloorSeq = previousActivityFloorSeq;
       chat.contentSeq = previousContentSeq;
       chat.updatedAt = previousUpdatedAt;
       chat.running = false;
@@ -982,14 +1118,15 @@ function registerCopilotChatRoutes(app, deps) {
     }
 
     const previousContentSeq = chat.contentSeq;
-    activity.seq = sequenceChatItem(chat);
     const previousActivities = chat.activities;
     const previousUpdatedAt = chat.updatedAt;
-    chat.activities = [...(Array.isArray(previousActivities) ? previousActivities : []), activity].slice(-1000);
+    const previousActivityFloorSeq = chat.activityFloorSeq;
+    addChatActivity(chat, activity);
     chat.updatedAt = submittedAt;
     try { saveStore(chat); }
     catch (error) {
       chat.activities = previousActivities;
+      chat.activityFloorSeq = previousActivityFloorSeq;
       chat.updatedAt = previousUpdatedAt;
       chat.contentSeq = previousContentSeq;
       if (recordKey) {

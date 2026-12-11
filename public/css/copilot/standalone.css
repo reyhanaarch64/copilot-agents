@@ -676,6 +676,15 @@ body.copilot-app .copilot-settings-hint {
   font-size: 10px;
   line-height: 1.5;
 }
+body.copilot-app .copilot-storage-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+body.copilot-app .copilot-storage-total { padding: 11px 12px; border: 1px solid var(--sep); border-radius: 10px; background: var(--card); color: var(--text); font-size: 11px; font-weight: 650; }
+body.copilot-app .copilot-storage-chat-list { display: grid; gap: 6px; }
+body.copilot-app .copilot-storage-chat { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--sep); border-radius: 9px; color: var(--sub); font-size: 10px; }
+body.copilot-app .copilot-storage-chat strong { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; font-size: 10px; font-weight: 550; }
+@media (max-width: 520px) {
+  body.copilot-app .copilot-storage-chat { grid-template-columns: minmax(0, 1fr) auto; }
+  body.copilot-app .copilot-storage-chat strong { grid-column: 1 / -1; }
+}
 body.copilot-app .copilot-setting-field { display: grid; gap: 6px; color: var(--sub); font-size: 10px; }
 body.copilot-app .copilot-setting-select,
 body.copilot-app .copilot-setting-instructions {

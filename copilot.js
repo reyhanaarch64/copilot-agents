@@ -296,7 +296,15 @@ function createCopilotApi(app, {
   });
 
   function saveStore(chat) {
-    if (chat) chatStore.save(chat);
+    if (chat) {
+      const previousRevision = Number.isSafeInteger(chat.contentRevision) ? chat.contentRevision : 0;
+      chat.contentRevision = previousRevision + 1;
+      try { chatStore.save(chat); }
+      catch (error) {
+        chat.contentRevision = previousRevision;
+        throw error;
+      }
+    }
     const tmp = storePath + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
     try {
       fs.writeFileSync(tmp, JSON.stringify({
@@ -860,8 +868,7 @@ function createCopilotApi(app, {
         });
       }
       if (activity) {
-        chat.activities.push(activity);
-        chat.activities = chat.activities.slice(-1000);
+        appendChatActivity(chat, activity);
         chat.updatedAt = activity.startedAt;
         try { saveStore(chat); }
         catch (error) {
@@ -916,7 +923,6 @@ function createCopilotApi(app, {
             oldActivity.result.contents = oldActivity.result.contents.filter(block => block.type === 'text');
           }
         }
-        chat.activities = chat.activities.slice(-1000);
         chat.updatedAt = endedAt;
         try { saveStore(chat); }
         catch (error) {
@@ -1061,6 +1067,7 @@ function createCopilotApi(app, {
       eventBytes: 0,
       liveAssistant: '',
       contentSeq: 0,
+      contentRevision: 0,
       timeContextEnabled: store.settings.timeContext === true
     };
     await getSession(chat);
@@ -1096,7 +1103,7 @@ function createCopilotApi(app, {
   registerCopilotChatRoutes(app, {
     wrap, HttpError, guard: copilotGuard, MAX_PROMPT, MAX_FILE, path, fsp, store, createChatRecord,
     getChat, approvals, getClient, sessions, saveStore, emit, getSession, crypto,
-    chatStore, nextChatSequence,
+    chatStore, nextChatSequence, appendChatActivity,
     assertSessionConfigReady, indexDatabase, mediaStore, fileStore, browserService, tickets, TICKET_MS, scope
   });
   registerCopilotMcpRoutes(app, {

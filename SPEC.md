@@ -122,6 +122,15 @@ Melalui menu tambah di chat, pengguna dapat membuka pengelola server MCP untuk m
 - Pengaturan yang mengubah konfigurasi Copilot membatalkan sesi aktif supaya sesi selanjutnya memakai konfigurasi baru.
 - Instruksi tambahan dibatasi panjangnya; server juga memvalidasi enum dan rentang pengaturan.
 
+### cache lokal dan penggunaan offline
+
+- Snapshot riwayat chat per chat disimpan di IndexedDB. Saat chat dibuka, UI menampilkan cache lokal lebih dulu, lalu meminta delta berdasarkan sequence/revision tersimpan; server mengirim snapshot penuh hanya bila cache belum ada atau perubahan tidak dapat direkonsiliasi.
+- Metadata file chat ikut dicache. Blob gambar penuh yang dikirim pengguna atau tersedia di riwayat dicache otomatis agar dapat ditampilkan offline; file asli tetap disimpan di server. File non-gambar tidak diduplikasi ke IndexedDB.
+- Service worker mencache app shell, aset lokal, ikon, font, dan library statis yang dipakai UI. API terautentikasi dan isi file server tidak dicache oleh service worker.
+- Offline adalah mode baca: pengguna dapat membuka UI, histori yang tersimpan, dan gambar yang sudah dicache. Mengirim chat, menjalankan tool, approval, serta interaksi yang memerlukan server membutuhkan koneksi internet.
+- Cache browser dapat dihapus atau dievakuasi browser. Chat/gambar yang belum pernah tersinkron saat online tidak dijamin tersedia offline.
+- Menu pengaturan menampilkan total storage lokal untuk origin web, ukuran lokal per chat, dan ukuran server per chat serta total data chat/file. Estimasi lokal mencakup cache aplikasi; angka per chat menjumlahkan snapshot dan gambar terkait, sedangkan total lokal menghitung pemakaian origin dari browser.
+
 ### operasi file dari chat
 
 - Tool Copilot dapat meminta listing direktori, membaca/menulis/menghapus/rename file, atau menyertakan file sebagai download/visualisasi.

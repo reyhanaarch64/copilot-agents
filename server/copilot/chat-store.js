@@ -16,7 +16,11 @@ function appendChatActivity(chat, activity) {
   if (!Array.isArray(chat.activities)) chat.activities = [];
   if (!Number.isSafeInteger(activity.seq)) activity.seq = nextChatSequence(chat);
   chat.activities.push(activity);
-  chat.activities = chat.activities.slice(-1000);
+  if (chat.activities.length > 1000) {
+    const removed = chat.activities.splice(0, chat.activities.length - 1000);
+    chat.activityFloorSeq = Math.max(chat.activityFloorSeq || 0,
+      ...removed.map(item => Number.isSafeInteger(item.seq) ? item.seq : 0));
+  }
   const at = Number.isFinite(activity.startedAt) ? activity.startedAt : Date.now();
   chat.updatedAt = Math.max(Number.isFinite(chat.updatedAt) ? chat.updatedAt : 0, at);
   return activity;
@@ -112,6 +116,7 @@ function createChatStore({ rootDir }) {
       const messageSequences = [];
       messages.forEach((message, index) => {
         const seq = Number.isSafeInteger(message.seq) ? message.seq : index + 1;
+        message.seq = seq;
         messageSequences.push(seq);
         writeMessage.run(seq, JSON.stringify(message));
       });
@@ -127,6 +132,7 @@ function createChatStore({ rootDir }) {
       const activitySequences = [];
       activities.forEach((activity, index) => {
         const seq = Number.isSafeInteger(activity.seq) ? activity.seq : messages.length + index + 1;
+        activity.seq = seq;
         activitySequences.push(seq);
         writeActivity.run(seq, JSON.stringify(activity));
       });
@@ -145,10 +151,18 @@ function createChatStore({ rootDir }) {
     const row = db.prepare('SELECT * FROM chat WHERE id = ?').get(id);
     if (!row) return null;
     const state = JSON.parse(row.state_json);
-    const messages = db.prepare('SELECT data_json FROM messages ORDER BY seq')
-      .all().map(item => JSON.parse(item.data_json));
-    const activities = db.prepare('SELECT data_json FROM activities ORDER BY seq')
-      .all().map(item => JSON.parse(item.data_json));
+    const messages = db.prepare('SELECT seq, data_json FROM messages ORDER BY seq')
+      .all().map(item => {
+        const message = JSON.parse(item.data_json);
+        if (!Number.isSafeInteger(message.seq)) message.seq = item.seq;
+        return message;
+      });
+    const activities = db.prepare('SELECT seq, data_json FROM activities ORDER BY seq')
+      .all().map(item => {
+        const activity = JSON.parse(item.data_json);
+        if (!Number.isSafeInteger(activity.seq)) activity.seq = item.seq;
+        return activity;
+      });
     const contentSeq = Math.max(0,
       ...messages.map(item => Number.isSafeInteger(item.seq) ? item.seq : 0),
       ...activities.map(item => Number.isSafeInteger(item.seq) ? item.seq : 0),
@@ -184,12 +198,29 @@ function createChatStore({ rootDir }) {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 
+  function usage() {
+    const chats = fs.readdirSync(chatsDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && CHAT_ID_PATTERN.test(entry.name))
+      .map(entry => {
+        const directory = path.join(chatsDir, entry.name);
+        const bytes = ['chat.sqlite', 'chat.sqlite-wal', 'chat.sqlite-shm'].reduce((total, file) => {
+          try { return total + fs.statSync(path.join(directory, file)).size; }
+          catch (error) {
+            if (error.code === 'ENOENT') return total;
+            throw error;
+          }
+        }, 0);
+        return { id: entry.name, bytes };
+      });
+    return { totalBytes: chats.reduce((total, chat) => total + chat.bytes, 0), chats };
+  }
+
   function closeAll() {
     for (const db of databases.values()) db.close();
     databases.clear();
   }
 
-  return { load, loadAll, save, remove, closeAll };
+  return { load, loadAll, save, remove, usage, closeAll };
 }
 
 module.exports = { appendChatActivity, createChatStore, nextChatSequence };

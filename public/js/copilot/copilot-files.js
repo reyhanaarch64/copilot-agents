@@ -8,38 +8,65 @@ function revokeCopilotFileUrls() {
   for (const url of CP.fileObjectUrls.values()) URL.revokeObjectURL(url);
   CP.fileObjectUrls.clear();
 }
-async function cacheCopilotImage(file, blob) {
+async function cacheCopilotImage(file, blob, chatId = CP.active) {
   if (!window.CopilotFileCache || file.category !== 'images') return;
   try {
     await window.CopilotFileCache.put({
-      id: file.id, name: file.originalName, type: file.mimeType, blob
+      id: file.id, chatId, name: file.originalName, type: file.mimeType, blob
     });
   } catch (error) {
     console.warn('[copilot] gagal menyimpan cache gambar lokal', error);
     toast('gambar tersimpan di server, tetapi cache browser gagal disimpan', 'err');
   }
 }
-async function copilotFileBlob(file) {
+async function copilotFileBlob(file, chatId = CP.active) {
+  if (file.category === 'images' && window.CopilotFileCache) {
+    const cached = await window.CopilotFileCache.get(file.id);
+    if (cached && cached.blob instanceof Blob) return cached.blob;
+  }
+  let remoteError = null;
   if (file.available) {
-    const response = await fetch(copilotFileUrl(file.id), {
-      headers: { Authorization: 'Bearer ' + S.token }
-    });
-    if (response.ok) {
-      const blob = await response.blob();
-      if (file.category === 'images') await cacheCopilotImage(file, blob);
-      return blob;
-    }
-    if (response.status !== 410 && response.status !== 404) {
-      let data = null;
-      try { data = await response.json(); } catch (error) {}
-      throw new Error(data && data.error || 'file gagal dimuat');
+    try {
+      const response = await fetch(copilotFileUrl(file.id), {
+        headers: { Authorization: 'Bearer ' + S.token }
+      });
+      if (response.ok) {
+        const blob = await response.blob();
+        if (file.category === 'images') await cacheCopilotImage(file, blob, chatId);
+        return blob;
+      }
+      if (response.status !== 410 && response.status !== 404) {
+        let data = null;
+        try { data = await response.json(); } catch (error) {}
+        remoteError = new Error(data && data.error || 'file gagal dimuat');
+      }
+    } catch (error) {
+      remoteError = error;
     }
   }
   if (file.category === 'images' && window.CopilotFileCache) {
     const cached = await window.CopilotFileCache.get(file.id);
     if (cached && cached.blob instanceof Blob) return cached.blob;
   }
+  if (remoteError) throw remoteError;
   throw new Error('file sudah tidak tersedia');
+}
+async function cacheCopilotChatImages(chat) {
+  const files = [...new Map((chat.messages || [])
+    .flatMap(message => Array.isArray(message.files) ? message.files : [])
+    .filter(file => file && file.category === 'images' && typeof file.id === 'string')
+    .map(file => [file.id, file])).values()];
+  let next = 0;
+  const workers = Array.from({ length: Math.min(3, files.length) }, async () => {
+    while (next < files.length) {
+      const file = files[next++];
+      try { await copilotFileBlob(file, chat.id); }
+      catch (error) {
+        console.warn('[copilot] gambar chat belum tersedia untuk cache offline', file.id, error);
+      }
+    }
+  });
+  await Promise.all(workers);
 }
 function copilotFileObjectUrl(file, blob) {
   let url = CP.fileObjectUrls.get(file.id);
@@ -233,7 +260,7 @@ async function uploadCopilotFiles(event) {
     try {
       const result = await api('POST', '/copilot/chats/' + encodeURIComponent(chatId) + '/files', body);
       const file = result.file;
-      if (file.category === 'images') await cacheCopilotImage(file, selectedFile);
+      if (file.category === 'images') await cacheCopilotImage(file, selectedFile, chatId);
       if (CP.active === chatId) {
         CP.pendingFiles.push(file);
         renderCopilotPendingFiles();

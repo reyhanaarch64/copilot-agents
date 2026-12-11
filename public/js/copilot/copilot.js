@@ -25,7 +25,7 @@ const CP = {
   mentionServers: [], mentionServersAt: 0, mentionServersPromise: null,
   mentionChoices: [], mentionChoiceIndex: 0, mentionToken: null,
   settings: null, screen: 'home', autoOpenLastChat: LS.get('vpsacc_copilot_auto_open_last', '0') === '1',
-  homePolling: false, homeRefreshAt: 0,
+  homePolling: false, homeRefreshAt: 0, offline: false,
   loginJobId: null, loginAfter: 0, loginOutput: '', loginPollTimer: null, loginPolling: false, loginStarting: false, loginCanceling: false,
   loginAccountId: null, accounts: [], activeAccountId: null, maxAccounts: 10, accountBusy: false,
   pendingFiles: [], uploadingFiles: false, fileObjectUrls: new Map()

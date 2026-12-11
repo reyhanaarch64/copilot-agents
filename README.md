@@ -1,6 +1,6 @@
 # Copilot Agents
 
-A standalone, browser-based personal workspace for GitHub Copilot. This project is independent from `vps-access` and keeps only the Copilot UI and the server-side helpers it needs.
+A standalone, browser-based personal workspace for GitHub Copilot, with a dedicated UI and the server-side helpers it needs.
 
 ## Features
 
@@ -97,7 +97,7 @@ To restore PM2 processes after a machine reboot, configure PM2 startup for your 
 - `COPILOT_HOST` and `COPILOT_PORT` set the listener; command-line `--host` and `--port` options take precedence.
 - `--scope=root` is the default and limits filesystem tools to `/root`, subject to additional application protections. `--scope=full` expands the filesystem scope to `/` and lets commands run with the server process's operating-system permissions. Use it only when that level of access is intended.
 - Application data, settings, chat databases, uploads, MCP configuration, and the application token are stored under `~/.copilot-agents/`.
-- The app may migrate older data from `~/.vpsacc-copilot-standalone/` on first startup. It does not modify the user's separate `~/.copilot/` directory.
+- The app can migrate existing standalone Copilot data on first startup without overwriting conflicting files. It does not modify the user's separate `~/.copilot/` directory.
 - The UI supports multiple Copilot accounts. Each account's CLI authentication home is isolated; saving a Copilot token requires explicit consent in the UI.
 
 ## Network and security

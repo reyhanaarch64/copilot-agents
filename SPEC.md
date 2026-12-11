@@ -106,7 +106,7 @@ Melalui menu tambah di chat, pengguna dapat membuka pengelola server MCP untuk m
 - `copilot-server.js` menjalankan server Express, menyajikan halaman standalone, melindungi `/api` dengan bearer token, lalu memasang API Copilot.
 - Data aplikasi berada di `~/.copilot-agents/`. Token aplikasi disimpan di `token.txt`; token dan konfigurasi CLI akun utama berada di home yang sama.
 - Home CLI untuk akun tambahan berada di `~/.copilot-agents/accounts/<account-id>/`, terisolasi per akun. Semua home dibatasi permission filesystem dan kredensial tidak dikirim lewat API.
-- Saat pertama dijalankan, data lama dari `~/.vpsacc-copilot-standalone/` dan `token.txt` di root proyek dipindahkan ke home baru tanpa menimpa konflik. `~/.copilot/` milik CLI pengguna tidak diubah.
+- Saat pertama dijalankan, data lama dari instalasi Copilot standalone dan `token.txt` di root proyek dipindahkan ke home baru tanpa menimpa konflik. `~/.copilot/` milik CLI pengguna tidak diubah.
 - Token aplikasi harus minimal delapan karakter. Lima kegagalan autentikasi memicu blokir selama 15 menit.
 - Login GitHub Copilot dijalankan sebagai device-code job terpisah menggunakan home CLI akun terkait dan dapat dibatalkan dari UI.
 - Pengaturan `storeTokenPlaintext` disimpan di `settings.json` dalam home akun yang sama dengan token autentikasi; file privat dengan permission `600` di dalam direktori akun ber-permission `700`.

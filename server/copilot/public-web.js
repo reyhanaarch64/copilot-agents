@@ -80,7 +80,7 @@ function requestOnce(url, addresses, maxBytes) {
       path: url.pathname + url.search,
       method: 'GET',
       headers: {
-        'user-agent': 'VPSAccess/1.0 (+safe public fetch)',
+        'user-agent': 'CopilotAgents/1.0 (+safe public fetch)',
         accept: 'text/html, text/plain, application/xhtml+xml, image/png, image/jpeg, image/gif, image/webp, image/avif, image/x-icon, image/vnd.microsoft.icon, video/mp4, video/webm, video/ogg, video/quicktime',
         'accept-encoding': 'identity'
       },

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'copilot-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}assets-v7`;
+const CACHE_NAME = `${CACHE_PREFIX}assets-v8`;
 const APP_SHELL = '/';
 const MERMAID_ENTRY = 'https://cdn.jsdelivr.net/npm/mermaid@12.0.0/dist/mermaid.esm.min.mjs';
 const GOOGLE_FONTS_STYLESHEET = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap';

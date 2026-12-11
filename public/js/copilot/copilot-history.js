@@ -24,6 +24,7 @@ function renderCopilotHistory(chat) {
   }
 }
 function renderCopilotHistoryContent(chat, box) {
+  resetCopilotVisualizationRendering();
   box.replaceChildren();
   $('#copilotChatScreen').classList.remove('copilot-chat-empty');
   box.dataset.lastCopilotDate = '';

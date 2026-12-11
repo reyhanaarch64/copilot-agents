@@ -105,6 +105,8 @@ body.copilot-tabs-hidden #copilotView { margin-bottom: 0; }
 .copilot-visualization-heading .ms { flex: none; color: var(--tint); font-size: 18px; }
 .copilot-visualization-description { margin: 0; padding: 0 12px 10px; color: var(--sub); font-size: 11px; }
 .copilot-visualization-content { display: grid; gap: 12px; padding: 0 12px 12px; }
+.copilot-visualization-lazy-placeholder { margin: 0 12px 12px; border: 1px solid var(--sep); border-radius: 12px; background: linear-gradient(90deg, var(--card) 25%, color-mix(in srgb, var(--card) 72%, var(--sub) 28%) 50%, var(--card) 75%); background-size: 200% 100%; animation: copilot-visualization-placeholder 1.4s ease-in-out infinite; }
+@keyframes copilot-visualization-placeholder { to { background-position: -200% 0; } }
 .copilot-visualization-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .copilot-visualization-metric { min-width: 0; padding: 10px; border-radius: 11px; background: var(--fill); }
 .copilot-visualization-metric-label, .copilot-visualization-status-label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--sub); font-size: 10px; }
@@ -496,6 +498,7 @@ textarea.copilot-interaction-text { min-height: 80px; resize: vertical; }
 }
 @media (prefers-reduced-motion: reduce) {
   .copilot-visualization [class*="copilot-visualization-motion-"] { animation: none !important; transition: none !important; }
+  .copilot-visualization-lazy-placeholder { animation: none; }
 }
 
 /* markdown preview */

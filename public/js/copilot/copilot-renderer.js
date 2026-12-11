@@ -78,6 +78,156 @@ function copilotHtmlRenderNode(source, height) {
   }
   return window.renderCopilotHtml(source, height);
 }
+const copilotVisualizationLazyStates = new WeakMap();
+const copilotVisualizationStateSet = new Set();
+const copilotVisualizationRenderQueue = new Set();
+const COPILOT_VISUALIZATION_DOM_LIMIT = 6;
+let copilotVisualizationObserver = null;
+let copilotVisualizationRenderFrame = 0;
+
+function resetCopilotVisualizationRendering() {
+  if (copilotVisualizationObserver) copilotVisualizationObserver.disconnect();
+  copilotVisualizationObserver = null;
+  if (copilotVisualizationRenderFrame) cancelAnimationFrame(copilotVisualizationRenderFrame);
+  copilotVisualizationRenderFrame = 0;
+  copilotVisualizationRenderQueue.clear();
+  copilotVisualizationStateSet.clear();
+}
+
+function copilotVisualizationObserverForMessages() {
+  const root = $('#copilotMessages');
+  if (!root || typeof window.IntersectionObserver !== 'function') return null;
+  if (!copilotVisualizationObserver) {
+    copilotVisualizationObserver = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        const state = copilotVisualizationLazyStates.get(entry.target);
+        if (!state) return;
+        state.nearViewport = entry.isIntersecting;
+        if (entry.isIntersecting) {
+          state.lastViewedAt = performance.now();
+          if (!state.rendered) copilotVisualizationRenderQueue.add(state);
+        } else {
+          copilotVisualizationRenderQueue.delete(state);
+        }
+      });
+      scheduleCopilotVisualizationRender();
+      evictDistantCopilotVisualizations();
+    }, { root, rootMargin: '520px 0px' });
+  }
+  return copilotVisualizationObserver;
+}
+
+function scheduleCopilotVisualizationRender() {
+  if (copilotVisualizationRenderFrame || !copilotVisualizationRenderQueue.size) return;
+  copilotVisualizationRenderFrame = requestAnimationFrame(renderCopilotVisualizationBatch);
+}
+
+function renderCopilotVisualizationBatch() {
+  copilotVisualizationRenderFrame = 0;
+  const rootTop = $('#copilotMessages')?.getBoundingClientRect().top || 0;
+  const queued = [...copilotVisualizationRenderQueue]
+    .filter(state => state.nearViewport && !state.rendered && state.card.isConnected)
+    .sort((a, b) =>
+      Math.abs(a.card.getBoundingClientRect().top - rootTop) -
+      Math.abs(b.card.getBoundingClientRect().top - rootTop));
+  let rendered = 0;
+  const startedAt = performance.now();
+  for (const state of queued) {
+    if (rendered >= 2 || performance.now() - startedAt >= 8) break;
+    copilotVisualizationRenderQueue.delete(state);
+    renderCopilotVisualization(state);
+    rendered++;
+  }
+  if (copilotVisualizationRenderQueue.size) scheduleCopilotVisualizationRender();
+}
+
+function estimateCopilotVisualizationHeight(spec) {
+  const height = spec.elements.reduce((total, element) => {
+    if (!element || typeof element !== 'object') return total;
+    if (element.type === 'diagram' || element.type === 'svg') return total + 280;
+    if (element.type === 'html_render') return total + Math.max(160, Math.min(520, Number(element.height) || 320));
+    if (element.type === 'media') return total + Math.max(100, Math.min(700, Number(element.height) || 320));
+    if (element.type === 'quiz') return total + 120 + (element.questions || []).length * 76;
+    if (element.type === 'form') return total + 120 + (element.fields || []).length * 60;
+    if (element.type === 'chart' || element.type === 'pie') return total + 190;
+    if (element.type === 'text') return total + 48 + Math.min(160, Math.ceil(String(element.text || '').length / 70) * 18);
+    if (element.type === 'metric') return total + 72;
+    return total + 48;
+  }, 0);
+  return Math.max(96, Math.min(960, height));
+}
+
+function createCopilotVisualizationPlaceholder(state) {
+  const placeholder = h('div', 'copilot-visualization-lazy-placeholder');
+  placeholder.setAttribute('aria-hidden', 'true');
+  placeholder.style.minHeight = state.contentHeight + 'px';
+  return placeholder;
+}
+
+function preserveCopilotVisualizationScroll(card, previousHeight, previousRect) {
+  const box = $('#copilotMessages');
+  if (!box) return;
+  const delta = card.getBoundingClientRect().height - previousHeight;
+  if (Math.abs(delta) < 1) return;
+  if (CP.autoFollowChat) {
+    requestAnimationFrame(() => {
+      if (CP.autoFollowChat) box.scrollTop = box.scrollHeight;
+    });
+  } else if (previousRect.bottom <= box.getBoundingClientRect().top) {
+    box.scrollTop += delta;
+  }
+}
+
+function renderCopilotVisualization(state) {
+  const { card, spec, id } = state;
+  if (!card.isConnected || state.rendered) return;
+  const previousRect = card.getBoundingClientRect();
+  const previousHeight = previousRect.height;
+  const placeholder = card.querySelector('.copilot-visualization-lazy-placeholder');
+  try {
+    const content = renderCopilotVisualizationContent(spec, id, card);
+    if (!content) return;
+    placeholder?.replaceWith(content);
+    state.contentHeight = Math.max(96, content.getBoundingClientRect().height);
+    state.rendered = true;
+    state.lastViewedAt = performance.now();
+    for (const result of state.quizResults.values()) updateCopilotQuizResult(card, result);
+    for (const result of state.interactionResults.values()) updateCopilotInteractionResult(card, result);
+    preserveCopilotVisualizationScroll(card, previousHeight, previousRect);
+    evictDistantCopilotVisualizations();
+  } catch (error) {
+    const errorNode = h('div', 'copilot-visualization-pending',
+      error.message || 'Visualisasi gagal dirender.');
+    const currentContent = card.querySelector('.copilot-visualization-content');
+    if (currentContent) currentContent.replaceWith(errorNode);
+    else placeholder?.replaceWith(errorNode);
+    state.rendered = true;
+    console.warn('[copilot] visualisasi gagal dirender', error);
+  }
+}
+
+function evictDistantCopilotVisualizations() {
+  const rendered = [...copilotVisualizationStateSet]
+    .filter(state => state.rendered && state.evictable && state.card.isConnected);
+  if (rendered.length <= COPILOT_VISUALIZATION_DOM_LIMIT) return;
+  const candidates = rendered
+    .filter(state => !state.nearViewport)
+    .sort((a, b) => a.lastViewedAt - b.lastViewedAt);
+  for (const state of candidates) {
+    if (rendered.length <= COPILOT_VISUALIZATION_DOM_LIMIT) break;
+    const content = state.card.querySelector('.copilot-visualization-content');
+    if (!content) continue;
+    const previousRect = state.card.getBoundingClientRect();
+    const previousHeight = previousRect.height;
+    state.contentHeight = Math.max(96, content.getBoundingClientRect().height);
+    content.replaceWith(createCopilotVisualizationPlaceholder(state));
+    state.rendered = false;
+    const index = rendered.indexOf(state);
+    if (index >= 0) rendered.splice(index, 1);
+    preserveCopilotVisualizationScroll(state.card, previousHeight, previousRect);
+  }
+}
+
 function enhanceCopilotCodeBlocks(body, options = {}) {
   body.querySelectorAll('pre').forEach(pre => {
     const code = pre.querySelector('code');
@@ -255,6 +405,8 @@ function isCopilotVisualizationIcon(name) {
   return typeof name === 'string' && copilotVisualizationIconPattern.test(name);
 }
 function updateCopilotQuizResult(card, result) {
+  const lazyState = copilotVisualizationLazyStates.get(card);
+  if (lazyState && result.quizId) lazyState.quizResults.set(result.quizId, result);
   const quiz = [...card.querySelectorAll('.copilot-visualization-quiz')]
     .find(element => element.dataset.quizId === result.quizId);
   if (!quiz) return;
@@ -300,6 +452,8 @@ function updateCopilotQuizResult(card, result) {
   box.append(ask);
 }
 function updateCopilotInteractionResult(card, result) {
+  const lazyState = copilotVisualizationLazyStates.get(card);
+  if (lazyState && result.formId) lazyState.interactionResults.set(result.formId, result);
   const form = [...card.querySelectorAll('.copilot-visualization-form')]
     .find(element => element.dataset.formId === result.formId);
   if (!form) return;
@@ -530,17 +684,52 @@ function copilotVisualizationAssetTicket(card, element) {
 function copilotVisualizationNode(spec, id) {
   const card = h('section', 'copilot-visualization');
   if (id) card.dataset.visualizationId = id;
-  const heading = h('div', 'copilot-visualization-heading');
   if (!spec || typeof spec.title !== 'string' || !Array.isArray(spec.elements) || spec.elements.length > 24) {
     card.append(h('div', 'copilot-visualization-pending', 'Visualisasi tidak dapat ditampilkan.'));
     return card;
   }
+
+  const heading = h('div', 'copilot-visualization-heading');
   if (isCopilotVisualizationIcon(spec.icon)) {
     heading.append(ic(spec.icon));
   }
   heading.append(h('strong', null, spec.title));
   card.append(heading);
   if (spec.description) card.append(h('p', 'copilot-visualization-description', spec.description));
+
+  const resetSafeElements = new Set([
+    'chart', 'diagram', 'divider', 'heading', 'icon', 'metric', 'motion',
+    'pie', 'progress', 'rich_text', 'status', 'svg', 'text'
+  ]);
+  const hasHeavyStaticContent = spec.elements.some(element =>
+    element && ['diagram', 'svg'].includes(element.type)
+  );
+  const state = {
+    card, spec, id,
+    rendered: false,
+    nearViewport: false,
+    lastViewedAt: 0,
+    contentHeight: estimateCopilotVisualizationHeight(spec),
+    evictable: hasHeavyStaticContent &&
+      spec.elements.every(element => !element || resetSafeElements.has(element.type)),
+    quizResults: new Map(),
+    interactionResults: new Map()
+  };
+  copilotVisualizationLazyStates.set(card, state);
+  copilotVisualizationStateSet.add(state);
+  card.append(createCopilotVisualizationPlaceholder(state));
+  const observer = copilotVisualizationObserverForMessages();
+  if (observer) {
+    observer.observe(card);
+  } else {
+    state.nearViewport = true;
+    copilotVisualizationRenderQueue.add(state);
+    scheduleCopilotVisualizationRender();
+  }
+  return card;
+}
+
+function renderCopilotVisualizationContent(spec, id, card) {
   const content = h('div', 'copilot-visualization-content');
   let metricGrid = null;
   const tone = value => ['neutral', 'success', 'warning', 'danger', 'accent'].includes(value) ? value : 'accent';
@@ -799,6 +988,5 @@ function copilotVisualizationNode(spec, id) {
         'Elemen visualisasi tidak dikenal oleh versi aplikasi ini. Muat ulang halaman untuk memperbarui renderer.'));
     }
   });
-  card.append(content);
-  return card;
+  return content;
 }

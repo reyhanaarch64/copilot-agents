@@ -491,11 +491,30 @@ async function deleteSelectedCopilotChats() {
   updateCopilotChatSelectionUI();
   const deletedIds = [];
   const failures = [];
+  const queuedIds = new Set();
   for (const id of selectedIds) {
     const chat = CP.chats.find(item => item.id === id);
     if (!chat || chat.running) continue;
     try {
-      await api('DELETE', '/copilot/chats/' + encodeURIComponent(id));
+      if (CP.offline) {
+        if (!window.CopilotFileCache) throw new Error('cache lokal tidak tersedia untuk mengantrekan penghapusan');
+        await window.CopilotFileCache.queueChatDeletion(id);
+        queuedIds.add(id);
+      } else {
+        try {
+          await api('DELETE', '/copilot/chats/' + encodeURIComponent(id));
+        } catch (error) {
+          if (error.status === 404) {
+            // A previous delete may have reached the server before its response was lost.
+          } else {
+            if (error.status || error.name === 'AbortError' || !window.CopilotFileCache) throw error;
+            CP.offline = true;
+            updateCopilotControls();
+            await window.CopilotFileCache.queueChatDeletion(id);
+            queuedIds.add(id);
+          }
+        }
+      }
       deletedIds.push(id);
     } catch (error) {
       failures.push({ title: chat.title || 'Chat', message: error.message || 'gagal dihapus' });
@@ -504,18 +523,42 @@ async function deleteSelectedCopilotChats() {
 
   if (deletedIds.includes(CP.active)) setActiveCopilotChat(null);
   if (window.CopilotFileCache) {
-    await Promise.all(deletedIds.map(id => window.CopilotFileCache.removeChat(id)
-      .catch(error => console.warn('[copilot] cache chat lokal gagal dihapus', id, error))));
+    for (const id of deletedIds.filter(chatId => !queuedIds.has(chatId))) {
+      try {
+        await window.CopilotFileCache.removeChat(id);
+      } catch (error) {
+        console.error('[copilot] cache chat lokal gagal dihapus', id, error);
+        try {
+          await window.CopilotFileCache.queueChatDeletion(id);
+          queuedIds.add(id);
+        } catch (queueError) {
+          failures.push({
+            title: CP.chats.find(chat => chat.id === id)?.title || 'Chat',
+            message: queueError.message || 'cache lokal gagal dihapus'
+          });
+        }
+      }
+    }
   }
   CP.selectedChatIds.clear();
   CP.chatSelectionMode = false;
   CP.chats = CP.chats.filter(chat => !deletedIds.includes(chat.id));
-  try {
-    const data = await api('GET', '/copilot/chats');
-    CP.chats = data.chats || [];
-    if (CP.active && !CP.chats.some(chat => chat.id === CP.active)) setActiveCopilotChat(null);
-  } catch (error) {
-    failures.push({ title: 'Daftar chat', message: error.message || 'gagal diperbarui' });
+  if (!CP.offline) {
+    try {
+      const data = await api('GET', '/copilot/chats');
+      const pending = window.CopilotFileCache
+        ? new Set((await window.CopilotFileCache.pendingChatDeletions()).map(item => item.id))
+        : new Set();
+      CP.chats = (data.chats || []).filter(chat => !pending.has(chat.id));
+      if (CP.active && !CP.chats.some(chat => chat.id === CP.active)) setActiveCopilotChat(null);
+    } catch (error) {
+      if (!error.status && error.name !== 'AbortError') {
+        CP.offline = true;
+        updateCopilotControls();
+      } else {
+        failures.push({ title: 'Daftar chat', message: error.message || 'gagal diperbarui' });
+      }
+    }
   }
   CP.bulkDeletingChats = false;
   renderCopilotChats();
@@ -525,6 +568,8 @@ async function deleteSelectedCopilotChats() {
   if (failures.length) {
     const detail = failures[0].title + ': ' + failures[0].message;
     toast(deletedIds.length + ' chat dihapus, ' + failures.length + ' gagal. ' + detail, 'err');
+  } else if (queuedIds.size) {
+    toast(queuedIds.size + ' chat dihapus di perangkat; penghapusan server disinkronkan saat online');
   } else {
     toast(deletedIds.length + ' chat dihapus' +
       (skippedCount ? ', ' + skippedCount + ' chat berjalan dilewati' : ''));

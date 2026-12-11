@@ -6,7 +6,7 @@ function openDatabase() {
   if (!root.indexedDB) return Promise.reject(new Error('IndexedDB tidak tersedia di browser ini'));
   if (!databasePromise) {
     databasePromise = new Promise((resolve, reject) => {
-      const request = root.indexedDB.open('vpsacc-copilot-file-cache', 2);
+      const request = root.indexedDB.open('vpsacc-copilot-file-cache', 3);
       request.onupgradeneeded = () => {
         const database = request.result;
         if (!database.objectStoreNames.contains('images')) {
@@ -14,6 +14,9 @@ function openDatabase() {
         }
         if (!database.objectStoreNames.contains('chats')) {
           database.createObjectStore('chats', { keyPath: 'id' });
+        }
+        if (!database.objectStoreNames.contains('deletions')) {
+          database.createObjectStore('deletions', { keyPath: 'id' });
         }
       };
       request.onsuccess = () => {
@@ -60,38 +63,20 @@ root.CopilotFileCache = {
     }));
   },
   removeChat(id) {
-    return openDatabase().then(database => new Promise((resolve, reject) => {
-      const transaction = database.transaction(['chats', 'images'], 'readwrite');
-      const chats = transaction.objectStore('chats');
-      const images = transaction.objectStore('images');
-      const currentRequest = chats.get(id);
-      currentRequest.onsuccess = () => {
-        const record = currentRequest.result;
-        if (!record) return;
-        const removedIds = new Set((record.chat.messages || [])
-          .flatMap(message => Array.isArray(message.files) ? message.files : [])
-          .filter(file => file && file.category === 'images')
-          .map(file => file.id));
-        chats.getAll().onsuccess = event => {
-          const stillUsed = new Set(event.target.result
-            .filter(other => other.id !== id)
-            .flatMap(other => (other.chat.messages || [])
-              .flatMap(message => Array.isArray(message.files) ? message.files : []))
-            .filter(file => file && file.category === 'images')
-            .map(file => file.id));
-          images.getAll().onsuccess = imageEvent => {
-            imageEvent.target.result.forEach(image => {
-              const isOwned = image.chatId === id || removedIds.has(image.id);
-              if (isOwned && !stillUsed.has(image.id)) images.delete(image.id);
-            });
-          };
-        };
-        chats.delete(id);
-      };
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error || new Error('gagal menghapus cache chat'));
-      transaction.onabort = () => reject(transaction.error || new Error('penghapusan cache chat dibatalkan'));
-    }));
+    return deleteChatLocally(id, false);
+  },
+  queueChatDeletion(id) {
+    return deleteChatLocally(id, true);
+  },
+  pendingChatDeletions() {
+    return request('deletions', 'readonly', store => store.getAll());
+  },
+  hasPendingChatDeletion(id) {
+    return request('deletions', 'readonly', store => store.get(id))
+      .then(record => !!record);
+  },
+  acknowledgeChatDeletion(id) {
+    return request('deletions', 'readwrite', store => store.delete(id));
   },
   listChats() {
     return request('chats', 'readonly', store => store.getAll())
@@ -118,4 +103,41 @@ root.CopilotFileCache = {
     };
   }
 };
+
+function deleteChatLocally(id, queueForServer) {
+    return openDatabase().then(database => new Promise((resolve, reject) => {
+      const transaction = database.transaction(['chats', 'images', 'deletions'], 'readwrite');
+      const chats = transaction.objectStore('chats');
+      const images = transaction.objectStore('images');
+      const deletions = transaction.objectStore('deletions');
+      const currentRequest = chats.get(id);
+      currentRequest.onsuccess = () => {
+        const record = currentRequest.result;
+        const removedIds = new Set((record?.chat?.messages || [])
+          .flatMap(message => Array.isArray(message.files) ? message.files : [])
+          .filter(file => file && file.category === 'images')
+          .map(file => file.id));
+        chats.getAll().onsuccess = event => {
+          const stillUsed = new Set(event.target.result
+            .filter(other => other.id !== id)
+            .flatMap(other => (other.chat.messages || [])
+              .flatMap(message => Array.isArray(message.files) ? message.files : []))
+            .filter(file => file && file.category === 'images')
+            .map(file => file.id));
+          images.getAll().onsuccess = imageEvent => {
+            imageEvent.target.result.forEach(image => {
+              const isOwned = image.chatId === id || removedIds.has(image.id);
+              if (isOwned && !stillUsed.has(image.id)) images.delete(image.id);
+            });
+          };
+        };
+        chats.delete(id);
+        if (queueForServer) deletions.put({ id, deletedAt: Date.now() });
+        else deletions.delete(id);
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('gagal menghapus cache chat'));
+      transaction.onabort = () => reject(transaction.error || new Error('penghapusan cache chat dibatalkan'));
+    }));
+}
 })(window);

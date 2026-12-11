@@ -5,7 +5,7 @@ function updateCopilotControls() {
   const isRunning = !!chat?.running;
   const isStopping = !!chat?.stopping || CP.stoppingChatId === CP.active;
   const send = $('#copilotSend');
-  $('#copilotDelete').disabled = CP.offline || !chatOpen || CP.busy || CP.uploadingFiles || !!chat?.running;
+  $('#copilotDelete').disabled = !chatOpen || CP.busy || CP.uploadingFiles || !!chat?.running;
   $('#copilotInput').disabled = CP.offline || !chatOpen || !CP.authenticated || CP.busy || !!chat?.running;
   send.classList.toggle('stopping', isRunning);
   send.title = isRunning ? (isStopping ? 'Menghentikan respons…' : 'Hentikan respons') : 'Kirim';

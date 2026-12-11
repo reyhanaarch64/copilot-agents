@@ -2,7 +2,13 @@ async function loadCopilotChat(id, options = {}) {
   const loadSeq = ++CP.chatLoadSeq;
   let cached = null;
   if (window.CopilotFileCache) {
-    try { cached = await window.CopilotFileCache.getChat(id); }
+    try {
+      if (await window.CopilotFileCache.hasPendingChatDeletion(id)) {
+        removeCopilotChatFromList(id);
+        return;
+      }
+      cached = await window.CopilotFileCache.getChat(id);
+    }
     catch (error) { console.warn('[copilot] cache chat lokal gagal dibaca', error); }
   }
   if (cached && loadSeq === CP.chatLoadSeq) {
@@ -123,11 +129,12 @@ async function loadCopilot() {
       $('#copilotLoginFlow').classList.add('hidden');
     }
     renderCopilotAccounts();
+    const remainingDeletions = new Set(await syncPendingCopilotChatDeletions());
     const [data, settingsResult] = await Promise.all([
       api('GET', '/copilot/chats'),
       api('GET', '/copilot/settings').catch(() => null)
     ]);
-    CP.chats = data.chats || [];
+    CP.chats = (data.chats || []).filter(chat => !remainingDeletions.has(chat.id));
     if (settingsResult && settingsResult.settings) CP.settings = settingsResult.settings;
     CP.loaded = true;
     if (CP.active && !CP.chats.some(c => c.id === CP.active)) setActiveCopilotChat(null);
@@ -139,36 +146,38 @@ async function loadCopilot() {
   } catch (e) {
     if (!e.status && window.CopilotFileCache) {
       try {
-        const cachedChats = await window.CopilotFileCache.listChats();
-        if (cachedChats.length) {
-          CP.offline = true;
-          CP.chats = cachedChats.map(chat => {
-            const lastMessage = [...(chat.messages || [])].reverse()
-              .find(message => message.role === 'user' || message.role === 'assistant');
-            return {
-              id: chat.id,
-              title: chat.title || 'Chat baru',
-              updatedAt: chat.updatedAt || chat.cachedAt,
-              lastMessageAt: lastMessage && lastMessage.at,
-              preview: lastMessage && typeof lastMessage.content === 'string'
-                ? lastMessage.content.replace(/\s+/g, ' ').slice(0, 180)
-                : '',
-              running: false
-            };
-          }).sort((a, b) => b.updatedAt - a.updatedAt);
-          CP.loaded = true;
-          CP.authenticated = false;
-          $('#copilotAuthText').textContent = 'offline · menampilkan percakapan yang tersimpan di perangkat ini';
-          $('#copilotAuth').classList.add('warning');
-          if (!CP.active || !CP.chats.some(chat => chat.id === CP.active)) {
-            setActiveCopilotChat(CP.chats[0].id);
-          }
-          renderCopilotChats();
-          updateCopilotControls();
-          if (CP.autoOpenLastChat && CP.active) await loadCopilotChat(CP.active, { quiet: true });
-          else showCopilotScreen('home');
-          return;
+        const [cachedChats, pendingDeletions] = await Promise.all([
+          window.CopilotFileCache.listChats(),
+          window.CopilotFileCache.pendingChatDeletions()
+        ]);
+        const pendingIds = new Set(pendingDeletions.map(item => item.id));
+        CP.offline = true;
+        CP.chats = cachedChats.filter(chat => !pendingIds.has(chat.id)).map(chat => {
+          const lastMessage = [...(chat.messages || [])].reverse()
+            .find(message => message.role === 'user' || message.role === 'assistant');
+          return {
+            id: chat.id,
+            title: chat.title || 'Chat baru',
+            updatedAt: chat.updatedAt || chat.cachedAt,
+            lastMessageAt: lastMessage && lastMessage.at,
+            preview: lastMessage && typeof lastMessage.content === 'string'
+              ? lastMessage.content.replace(/\s+/g, ' ').slice(0, 180)
+              : '',
+            running: false
+          };
+        }).sort((a, b) => b.updatedAt - a.updatedAt);
+        CP.loaded = true;
+        CP.authenticated = false;
+        $('#copilotAuthText').textContent = 'offline · menampilkan percakapan yang tersimpan di perangkat ini';
+        $('#copilotAuth').classList.add('warning');
+        if (!CP.active || !CP.chats.some(chat => chat.id === CP.active)) {
+          setActiveCopilotChat(CP.chats[0]?.id || null);
         }
+        renderCopilotChats();
+        updateCopilotControls();
+        if (CP.autoOpenLastChat && CP.active) await loadCopilotChat(CP.active, { quiet: true });
+        else showCopilotScreen('home');
+        return;
       } catch (cacheError) {
         console.warn('[copilot] daftar chat lokal gagal dibaca', cacheError);
       }

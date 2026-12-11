@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Copilot">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Copilot</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23222222'/%3E%3Cpath d='M12 22a4 4 0 014-4h12l5 6h15a4 4 0 014 4v18a4 4 0 01-4 4H16a4 4 0 01-4-4z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0..1,0&display=block">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<script src="/js/core/theme.js"></script>
+<link rel="stylesheet" href="/css/core/base.css">
+<link rel="stylesheet" href="/css/editor/editor.css">
+<link rel="stylesheet" href="/css/core/feedback.css">
+<link rel="stylesheet" href="/css/editor/codemirror.css">
+<link rel="stylesheet" href="/css/copilot/copilot.css?v=20261210-2351">
+<link rel="stylesheet" href="/css/copilot/standalone.css?v=20261210-2351">
+</head>
+<body class="copilot-app" data-app-mode="copilot">
+<div id="bar" class="loadbar hidden"></div>
+
+<section id="login">
+  <div class="lg-ico"><span class="ms">smart_toy</span></div>
+  <div class="lg-title" id="lgTitle"></div>
+  <div class="lg-sub">Masukkan token untuk masuk</div>
+  <div class="lg-field">
+    <input id="lgToken" type="password" placeholder="Token" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <button id="lgEye" class="nbtn" type="button"><span class="ms">visibility</span></button>
+  </div>
+  <button id="lgBtn" class="btn" type="button">Masuk</button>
+  <div id="lgErr" class="lg-err"></div>
+</section>
+
+<main id="app" class="hidden">
+  <section id="copilotView" class="workspace copilot-workspace hidden">
+    <div id="copilotSidebarScrim" class="copilot-sidebar-scrim"></div>
+    <aside id="copilotHome" class="copilot-home" aria-label="Navigasi Copilot">
+      <div class="copilot-homehead">
+        <button id="copilotHomeBrand" class="copilot-brand" type="button" aria-label="Beranda Copilot">
+          <span class="copilot-brand-mark"><span class="ms">smart_toy</span></span><span>Copilot</span>
+        </button>
+        <div id="copilotHomeActions" class="copilot-home-actions">
+          <button id="copilotNew" class="copilot-new-chat" type="button"><span class="ms">add</span><span>Chat baru</span></button>
+          <button id="copilotHomeSettings" class="term-action" type="button" title="Pengaturan Copilot" aria-label="Pengaturan Copilot"><span class="ms">settings</span></button>
+        </div>
+        <div id="copilotChatSelectionToolbar" class="copilot-chat-selection-toolbar hidden">
+          <strong id="copilotChatSelectionCount" aria-live="polite">0 dipilih</strong>
+          <button id="copilotChatSelectAll" class="term-action" type="button" title="Pilih semua chat" aria-label="Pilih semua chat"><span class="ms">done_all</span></button>
+          <button id="copilotChatSelectionDelete" class="term-action" type="button" title="Hapus chat terpilih" aria-label="Hapus chat terpilih"><span class="ms">delete</span></button>
+          <button id="copilotChatSelectionCancel" class="term-action" type="button" title="Batalkan pilihan" aria-label="Batalkan pilihan"><span class="ms">close</span></button>
+        </div>
+      </div>
+      <label class="copilot-history-search">
+        <span class="ms" aria-hidden="true">search</span>
+        <input id="copilotChatSearch" type="search" placeholder="Cari percakapan..." autocomplete="off" aria-label="Cari percakapan">
+      </label>
+      <div class="copilot-history-heading"><span>Riwayat</span><button id="copilotChatSelectToggle" type="button">Pilih</button></div>
+      <div id="copilotChatList" class="copilot-chat-list"></div>
+      <div class="copilot-sidebar-footer">
+        <div class="copilot-sidebar-status"><span class="copilot-status-dot"></span><span id="copilotSidebarStatus">Memeriksa status Copilot…</span></div>
+        <div class="copilot-sidebar-actions">
+          <button id="copilotMcpShortcut" type="button"><span class="ms">hub</span><span>Konektor MCP</span></button>
+          <button id="copilotThemeToggle" type="button" title="Ganti tema" aria-label="Ganti tema"><span class="ms">contrast</span></button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="copilot-main">
+      <header class="copilot-topbar">
+        <button id="copilotSidebarToggle" class="term-action copilot-sidebar-toggle" type="button" title="Buka navigasi" aria-label="Buka navigasi"><span class="ms">menu</span></button>
+        <div class="copilot-page-title" id="copilotPageTitle">Beranda</div>
+        <div class="copilot-topbar-spacer"></div>
+        <div class="copilot-topbar-status"><span class="copilot-status-dot"></span><span id="copilotTopStatus">Memeriksa status</span></div>
+        <button id="copilotTopMcp" class="term-action" type="button" title="Konektor MCP" aria-label="Konektor MCP"><span class="ms">hub</span></button>
+        <button id="copilotTopSettings" class="term-action" type="button" title="Pengaturan Copilot" aria-label="Pengaturan Copilot"><span class="ms">settings</span></button>
+      </header>
+
+      <section id="copilotHomeScreen" class="copilot-dashboard">
+        <div class="copilot-dashboard-inner">
+          <div class="copilot-welcome">
+            <span class="copilot-dashboard-eyebrow"><span class="copilot-status-dot"></span> PERSONAL AGENT WORKSPACE</span>
+            <h1>Ruang kerja Copilot.</h1>
+            <p>Lanjutkan percakapan atau mulai sesuatu yang baru.</p>
+          </div>
+          <div id="copilotAuth" class="copilot-auth">
+            <div id="copilotAuthText">Memeriksa login Copilot…</div>
+            <div class="copilot-account-manager">
+              <label for="copilotAccountSelect">Akun GitHub Copilot</label>
+              <div class="copilot-account-controls">
+                <select id="copilotAccountSelect" aria-label="Pilih akun GitHub Copilot"></select>
+                <button id="copilotAddAccount" class="btn secondary" type="button">Tambah akun</button>
+                <button id="copilotRemoveAccount" class="btn secondary" type="button">Hapus akun</button>
+              </div>
+              <small id="copilotAccountHint">Akun tidak berganti otomatis saat terkena limit.</small>
+            </div>
+            <button id="copilotLogin" class="btn copilot-login hidden" type="button">Login Copilot</button>
+            <div id="copilotLoginFlow" class="copilot-login-flow hidden">
+              <div class="copilot-login-hint">Buka halaman GitHub, masukkan kode ini, lalu setujui akses:</div>
+              <a id="copilotLoginUrl" class="hidden" target="_blank" rel="noopener noreferrer">Buka halaman login GitHub</a>
+              <div class="copilot-login-code">
+                <code id="copilotLoginCode"></code>
+                <button id="copilotLoginCopy" class="term-action" type="button" title="Salin kode"><span class="ms">content_copy</span></button>
+              </div>
+              <pre id="copilotLoginOutput"></pre>
+              <button id="copilotLoginCancel" class="btn secondary copilot-login-cancel hidden" type="button">Batalkan login</button>
+            </div>
+          </div>
+          <div class="copilot-dashboard-grid">
+            <article class="copilot-status-card glass">
+              <span class="copilot-status-card-icon ms" aria-hidden="true">smart_toy</span>
+              <div><h2>Asisten pribadi lu</h2><p>Chat, jelajahi web, kelola file, dan hubungkan tool lewat MCP.</p></div>
+              <div class="copilot-dashboard-stats">
+                <span><strong id="copilotDashboardChats">0</strong><small>percakapan</small></span>
+                <span><strong id="copilotDashboardScope">—</strong><small>filesystem scope</small></span>
+              </div>
+            </article>
+            <div class="copilot-quick-tools">
+              <button id="copilotHomeNewChat" class="copilot-quick-tool" type="button"><span class="ms">add_comment</span><strong>Chat baru</strong><small>Mulai percakapan</small></button>
+              <button id="copilotHomeMcp" class="copilot-quick-tool" type="button"><span class="ms">hub</span><strong>Konektor MCP</strong><small>Kelola koneksi dan izin</small></button>
+              <button id="copilotHomeSettingsShortcut" class="copilot-quick-tool" type="button"><span class="ms">tune</span><strong>Preferensi</strong><small>Atur perilaku Copilot</small></button>
+            </div>
+          </div>
+          <div class="copilot-recent-hint"><div><h2>Percakapan</h2><p>Pilih chat dari riwayat untuk melanjutkan.</p></div><span class="ms" aria-hidden="true">forum</span></div>
+        </div>
+      </section>
+
+      <div id="copilotSettingsScreen" class="copilot-settings-screen hidden">
+        <div class="copilot-screen-head">
+          <button id="copilotSettingsBack" class="term-action copilot-settings-back" type="button" title="Kembali ke beranda" aria-label="Kembali ke beranda"><span class="ms">arrow_back</span></button>
+          <div><strong>Pengaturan</strong><small>Preferensi untuk semua percakapan</small></div>
+        </div>
+        <div id="copilotSettingsContent" class="copilot-settings-content"></div>
+      </div>
+
+      <div id="copilotChatScreen" class="copilot-chat hidden">
+        <div class="copilot-chathead">
+          <button id="copilotShowList" class="term-action copilot-back" type="button" title="Buka navigasi" aria-label="Buka navigasi"><span class="ms">menu</span></button>
+          <strong id="copilotTitle">Pilih atau buat chat</strong>
+          <span id="copilotScope" class="copilot-scope"></span>
+          <button id="copilotChatSettings" class="term-action" type="button" title="Pengaturan Copilot" aria-label="Pengaturan Copilot"><span class="ms">settings</span></button>
+          <button id="copilotDelete" class="term-action" type="button" title="Hapus chat" aria-label="Hapus chat" disabled><span class="ms">delete</span></button>
+        </div>
+        <div id="copilotMessages" class="copilot-messages">
+          <div class="copilot-empty-state">
+            <div class="copilot-empty-emblem" aria-hidden="true"><span class="ms copilot-empty-robot">smart_toy</span></div>
+            <span class="copilot-empty-kicker">COPILOT · SIAP MEMBANTU</span>
+            <h2>Mulai dari satu ide.</h2>
+            <p>Tanya apa saja, jelajahi web, atau minta bantuan mengelola file.</p>
+          </div>
+        </div>
+        <div id="copilotApprovals" class="copilot-approvals"></div>
+        <form id="copilotComposer" class="copilot-composer">
+          <div id="copilotPendingFiles" class="copilot-pending-files hidden" aria-live="polite"></div>
+          <div class="copilot-add-wrap">
+            <button id="copilotPlus" class="copilot-add-button" type="button" aria-label="Tambah" title="Tambah"><span class="ms">add</span></button>
+            <div id="copilotPlusMenu" class="copilot-add-menu hidden">
+              <button id="copilotFileUpload" type="button"><span class="ms">attach_file</span><span>kirim file</span></button>
+              <button id="copilotMcpManage" type="button"><span class="ms">hub</span><span>MCP server</span></button>
+            </div>
+            <input id="copilotFilePicker" class="hidden" type="file" multiple
+              accept=".png,.jpg,.jpeg,.gif,.webp,.mp4,.m4v,.mov,.webm,.ogv,.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.go,.java,.kt,.kts,.rs,.c,.h,.cc,.cpp,.hpp,.cs,.php,.rb,.sh,.bash,.sql,.toml,.ini,.conf,.log,.diff,.patch,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.rtf,.zip">
+          </div>
+          <div class="copilot-input-wrap">
+            <textarea id="copilotInput" rows="2" placeholder="Tanya Copilot atau ketik @ untuk penyebutan..." autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-controls="copilotMentionList" aria-expanded="false"></textarea>
+            <div id="copilotMentionList" class="copilot-mention-list hidden" role="listbox" aria-label="Penyebutan Copilot" hidden></div>
+          </div>
+          <button id="copilotSend" class="copilot-send" type="submit" title="Kirim" aria-label="Kirim"><span class="ms">send</span></button>
+          <div class="copilot-policy">Command yang tidak masuk preset aktif memerlukan persetujuan. Periksa tindakan sebelum menyetujuinya.</div>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+
+<script defer src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.13/dayjs.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.13/plugin/relativeTime.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dayjs/1.11.13/locale/id.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/mode/simple.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/meta.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/php/php.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/go/go.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/sql/sql.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/properties/properties.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/nginx/nginx.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/dockerfile/dockerfile.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/toml/toml.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/lua/lua.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/ruby/ruby.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/perl/perl.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/diff/diff.min.js"></script>
+<!-- Ordered classic scripts share lexical bindings; keep this sequence stable. -->
+<script defer src="/js/core/runtime.js"></script>
+<script defer src="/js/editor/editor.js"></script>
+<script defer src="/js/core/auth.js"></script>
+<script defer src="/js/copilot/mermaid-loader.js"></script>
+<script defer src="/js/copilot/html-renderer.js?v=20261122-0129"></script>
+<script defer src="/js/copilot/file-cache.js"></script>
+<script defer src="/js/copilot/copilot.js?v=20261210-1100"></script>
+<script defer src="/js/copilot/copilot-files.js?v=20261204-1230"></script>
+<script defer src="/js/copilot/copilot-home.js?v=20261210-1027"></script>
+<script defer src="/js/copilot/copilot-mentions.js?v=20261204-1230"></script>
+<script defer src="/js/copilot/copilot-renderer.js?v=20261210-1027"></script>
+<script defer src="/js/copilot/copilot-messages.js?v=20261210-2351"></script>
+<script defer src="/js/copilot/copilot-history.js?v=20261210-2351"></script>
+<script defer src="/js/copilot/copilot-settings.js?v=20261210-0900"></script>
+<script defer src="/js/copilot/copilot-session.js?v=20261210-2351"></script>
+<script defer src="/js/copilot/copilot-actions.js?v=20261210-1116"></script>
+<script defer src="/js/core/events.js?v=20261210-1100"></script>
+<script defer src="/js/core/pwa-install.js"></script>
+<script defer src="/js/copilot/mcp-manager.js?v=20261123-1500"></script>
+<script defer src="/app.js"></script>
+</body>
+</html>

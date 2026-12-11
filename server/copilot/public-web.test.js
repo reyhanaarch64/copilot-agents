@@ -41,8 +41,9 @@ test('browser URL validation rejects hosts resolving to private addresses', asyn
   );
 });
 
-function createBrowserHarness() {
+function createBrowserHarness({ contextDelay = 0 } = {}) {
   const context = new EventEmitter();
+  let contextCreations = 0;
   context.route = async () => {};
   context.routeWebSocket = async () => {};
   context.newPage = async () => {
@@ -75,12 +76,16 @@ function createBrowserHarness() {
   const chromium = {
     async launch() {
       return {
-        async newContext() { return context; },
+        async newContext() {
+          contextCreations++;
+          if (contextDelay) await new Promise(resolve => setTimeout(resolve, contextDelay));
+          return context;
+        },
         async close() {}
       };
     }
   };
-  return { chromium };
+  return { chromium, getContextCreations: () => contextCreations };
 }
 
 test('browser service enforces tab limits and requires approval for page actions', async () => {
@@ -110,4 +115,26 @@ test('browser service enforces tab limits and requires approval for page actions
   assert.equal(requests[0].chatId, chat.id);
   assert.equal(requests[0].action, 'click');
   await service.close();
+});
+
+test('concurrent browser opens share one context per chat', async () => {
+  const { chromium, getContextCreations } = createBrowserHarness({ contextDelay: 10 });
+  const service = createBrowserService({
+    chromium,
+    getMaxTabs: () => 2,
+    requestApproval: async () => true
+  });
+  try {
+    const chat = { id: 'chat-concurrent' };
+    const opened = await Promise.all([
+      service.run(chat, { action: 'open', url: 'https://8.8.8.8/' }, 'tool-a'),
+      service.run(chat, { action: 'open', url: 'https://1.1.1.1/' }, 'tool-b')
+    ]);
+    assert.equal(opened.length, 2);
+    assert.equal(getContextCreations(), 1);
+    const tabs = JSON.parse(await service.run(chat, { action: 'tabs' }, 'tool-tabs'));
+    assert.equal(tabs.length, 2);
+  } finally {
+    await service.close();
+  }
 });

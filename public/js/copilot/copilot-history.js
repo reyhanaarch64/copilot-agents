@@ -316,8 +316,13 @@ function renderCopilotHistoryActivity(activity) {
     $('.copilot-tool-args-label', node).classList.toggle('hidden', !Object.keys(args).length);
     renderCopilotToolResult(node, activity.result || {
       contents: [{ type: 'text', text: activity.output || '' }]
-    }, activity.error, activity.name);
-    if (activity.success === false) node.classList.add('failed');
+    }, activity.error || (activity.success === false
+      ? 'tool gagal tanpa detail error dari Copilot SDK.'
+      : ''), activity.name);
+    if (activity.success === false) {
+      node.classList.add('failed');
+      node.open = true;
+    }
   }
 }
 function renderCopilotChats() {

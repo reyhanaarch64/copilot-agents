@@ -658,11 +658,13 @@ function handleCopilotEvent(event) {
     const node = CP.activities.get(data.id) || copilotActivity(data.id);
     if (node.classList.contains('copilot-tool-drawer')) {
       node.classList.toggle('failed', !data.success);
+      node.open = !data.success;
       $('.copilot-command-state', node).textContent = data.success ? 'Selesai' : 'Gagal';
       if (!$('.copilot-command-inline', node).textContent) {
         $('.copilot-command-inline', node).textContent = data.toolName || data.name || 'Tool';
       }
-      renderCopilotToolResult(node, data.result, data.error, data.name);
+      renderCopilotToolResult(node, data.result,
+        data.error || (!data.success ? 'tool gagal tanpa detail error dari Copilot SDK.' : ''), data.name);
     } else if (node.classList.contains('copilot-command-drawer')) {
       if (!data.success) node.classList.add('failed');
       if (data.error) appendCopilotCommandOutput(node, '\n' + data.error);

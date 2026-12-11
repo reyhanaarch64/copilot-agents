@@ -817,7 +817,17 @@ function createCopilotTools(deps) {
         handler: async (args, invocation) => {
           assertToolAvailable();
           if (!browserService) throw new Error('browser headless belum tersedia');
-          return browserService.run(chat, args, invocation && invocation.toolCallId);
+          try {
+            return await browserService.run(chat, args, invocation && invocation.toolCallId);
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            console.error('[copilot] browser tool gagal', {
+              action: args.action,
+              errorName: error instanceof Error ? error.name : 'Error',
+              message: detail.replace(/https?:\/\/[^\s"'<>]+/gi, '[url]').slice(0, 500)
+            });
+            throw error;
+          }
         }
       })] : []),
       defineTool('index_database', {

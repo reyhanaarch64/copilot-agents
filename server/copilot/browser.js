@@ -26,6 +26,7 @@ async function validateBrowserUrl(input, resolveAddresses = hostname => dns.look
 
 function createBrowserService({ chromium, requestApproval, getMaxTabs }) {
   const contexts = new Map();
+  const contextPromises = new Map();
   const tabs = new Map();
   let browserPromise = null;
   let pendingTabs = 0;
@@ -65,35 +66,56 @@ function createBrowserService({ chromium, requestApproval, getMaxTabs }) {
   }
 
   async function getContext(chatId) {
-    let context = contexts.get(chatId);
+    const context = contexts.get(chatId);
     if (context) return context;
-    const browser = await getBrowser();
-    context = await browser.newContext({
-      acceptDownloads: false,
-      permissions: [],
-      serviceWorkers: 'block',
-      viewport: { width: 1100, height: 760 }
-    });
-    contexts.set(chatId, context);
-    context.on('page', page => trackPage(chatId, context, page));
-    context.on('close', () => contexts.delete(chatId));
-    context.route('**/*', async route => {
-      const requestUrl = route.request().url();
-      if (/^(?:data|blob|about):/i.test(requestUrl)) {
-        await route.continue();
-        return;
-      }
-      try {
-        await validateBrowserUrl(requestUrl);
-        await route.continue();
-      } catch {
-        await route.abort('blockedbyclient');
-      }
-    });
-    if (typeof context.routeWebSocket === 'function') {
-      await context.routeWebSocket('**/*', socket => socket.close());
+    let creation = contextPromises.get(chatId);
+    if (!creation) {
+      creation = (async () => {
+        const browser = await getBrowser();
+        const newContext = await browser.newContext({
+          acceptDownloads: false,
+          permissions: [],
+          serviceWorkers: 'block',
+          viewport: { width: 1100, height: 760 }
+        });
+        try {
+          newContext.on('page', page => trackPage(chatId, newContext, page));
+          newContext.on('close', () => {
+            if (contexts.get(chatId) === newContext) contexts.delete(chatId);
+          });
+          await newContext.route('**/*', async route => {
+            const requestUrl = route.request().url();
+            if (/^(?:data|blob|about):/i.test(requestUrl)) {
+              await route.continue();
+              return;
+            }
+            try {
+              await validateBrowserUrl(requestUrl);
+              await route.continue();
+            } catch {
+              await route.abort('blockedbyclient');
+            }
+          });
+          if (typeof newContext.routeWebSocket === 'function') {
+            await newContext.routeWebSocket('**/*', socket => socket.close());
+          }
+          contexts.set(chatId, newContext);
+          return newContext;
+        } catch (error) {
+          try { await newContext.close(); }
+          catch (cleanupError) {
+            console.error('[copilot] gagal menutup context setelah inisialisasi browser gagal', cleanupError);
+          }
+          throw error;
+        }
+      })();
+      contextPromises.set(chatId, creation);
     }
-    return context;
+    try {
+      return await creation;
+    } finally {
+      if (contextPromises.get(chatId) === creation) contextPromises.delete(chatId);
+    }
   }
 
   function getTab(chatId, tabId) {

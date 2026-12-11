@@ -7,3 +7,4 @@ token.txt
 *.db
 *.sqlite
 *.sqlite-*
+info.txt

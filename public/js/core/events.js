@@ -4,6 +4,7 @@ function wire() {
   $('#copilotNew').onclick = newCopilotChat;
   $('#copilotHomeNewChat').onclick = newCopilotChat;
   $('#copilotHomeBrand').onclick = () => {
+    if (CP.active === CP.draftChatId) setActiveCopilotChat(null);
     showCopilotScreen('home');
     renderCopilotChats();
   };

@@ -1,13 +1,69 @@
 async function newCopilotChat() {
-  try {
-    const chat = await api('POST', '/copilot/chats', {});
-    setActiveCopilotChat(chat.id);
-    CP.chats.unshift({ id: chat.id, title: chat.title || 'Chat baru', updatedAt: Date.now(), running: false });
-    renderCopilotChats();
-    await loadCopilotChat(chat.id);
-  } catch (e) {
-    toast(e.message || 'Chat baru gagal dibuat', 'err');
+  const now = Date.now();
+  const id = 'draft-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  CP.draftChatId = id;
+  CP.chatLoadSeq++;
+  setActiveCopilotChat(id);
+  CP.after = 0;
+  CP.replayUntil = 0;
+  CP.replayAssistantThroughSeq = 0;
+  showCopilotScreen('chat');
+  renderCopilotHistory({
+    id,
+    title: 'Chat baru',
+    createdAt: now,
+    updatedAt: now,
+    messages: [],
+    activities: [],
+    uiMessages: [],
+    running: false,
+    eventSeq: 0
+  });
+  renderCopilotChats();
+  updateCopilotControls();
+}
+
+async function ensureCopilotDraftChatPersisted() {
+  const draftId = CP.draftChatId;
+  if (!draftId || CP.active !== draftId) return CP.active;
+  const created = await api('POST', '/copilot/chats', {});
+  if (CP.active !== draftId || CP.draftChatId !== draftId) {
+    try {
+      await api('DELETE', '/copilot/chats/' + encodeURIComponent(created.id));
+    } catch (error) {
+      if (error.status !== 404) {
+        console.error('[copilot] draft chat kosong gagal dibersihkan', error);
+        throw new Error('draft chat dibatalkan, tetapi chat kosong gagal dihapus dari server');
+      }
+    }
+    throw new Error('draft chat sudah tidak aktif');
   }
+  const pendingFiles = CP.pendingFiles;
+  CP.draftChatId = null;
+  CP.chats.unshift({
+    id: created.id,
+    title: created.title || 'Chat baru',
+    updatedAt: Date.now(),
+    running: false
+  });
+  setActiveCopilotChat(created.id);
+  CP.pendingFiles = pendingFiles;
+  CP.after = 0;
+  CP.replayUntil = 0;
+  CP.replayAssistantThroughSeq = 0;
+  renderCopilotHistory({
+    ...created,
+    updatedAt: Date.now(),
+    messages: [],
+    activities: [],
+    uiMessages: [],
+    running: false,
+    eventSeq: 0
+  });
+  renderCopilotChats();
+  renderCopilotPendingFiles();
+  updateCopilotControls();
+  return created.id;
 }
 async function submitCopilotMessage(message, options = {}) {
   const input = $('#copilotInput');
@@ -15,12 +71,13 @@ async function submitCopilotMessage(message, options = {}) {
   const fileMentions = Array.isArray(options.fileMentions) ? options.fileMentions : [];
   if ((!message && !fileIds.length && !fileMentions.length) ||
       !CP.active || CP.busy || CP.uploadingFiles) return false;
-  const chatId = CP.active;
+  let chatId = CP.active;
   hideCopilotMentionSuggestions();
   CP.busy = true;
   updateCopilotControls();
   let optimisticRow = null;
   try {
+    if (chatId === CP.draftChatId) chatId = await ensureCopilotDraftChatPersisted();
     const selectedFileIds = new Set(fileIds);
     const selectedMentionPaths = new Set(
       fileMentions.filter(file => file && typeof file.path === 'string').map(file => file.path)
@@ -52,7 +109,9 @@ async function submitCopilotMessage(message, options = {}) {
     return true;
   } catch (e) {
     optimisticRow?.remove();
-    if (CP.active === chatId) await loadCopilotChat(chatId, { quiet: true });
+    if (CP.active === chatId && CP.draftChatId !== chatId) {
+      await loadCopilotChat(chatId, { quiet: true });
+    }
     toast(e.message || 'Pesan gagal dikirim', 'err');
     return false;
   } finally {
@@ -98,7 +157,17 @@ async function stopCopilotResponse() {
 }
 async function deleteCopilotChat() {
   const chatId = CP.active;
-  if (!chatId || !(await confirmD('Hapus chat?', 'Riwayat chat dan aktivitasnya akan dihapus.', 'Hapus', true))) return;
+  if (!chatId) return;
+  if (chatId === CP.draftChatId) {
+    if (!(await confirmD('Buang draft chat?', 'Pesan belum dikirim dan draft ini belum disimpan.', 'Buang', true))) return;
+    CP.chatLoadSeq++;
+    setActiveCopilotChat(null);
+    showCopilotScreen('home');
+    renderCopilotChats();
+    updateCopilotControls();
+    return;
+  }
+  if (!(await confirmD('Hapus chat?', 'Riwayat chat dan aktivitasnya akan dihapus.', 'Hapus', true))) return;
   try {
     if (CP.offline) {
       if (!window.CopilotFileCache) throw new Error('cache lokal tidak tersedia untuk mengantrekan penghapusan');

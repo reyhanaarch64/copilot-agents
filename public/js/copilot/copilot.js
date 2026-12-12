@@ -17,7 +17,7 @@ function setView(view) {
 }
 
 const CP = {
-  chats: [], active: LS.get('vpsacc_copilot_active', null), after: 0, replayUntil: 0, replayAssistantThroughSeq: 0, pollTimer: null, polling: false, loaded: false, chatLoadSeq: 0,
+  chats: [], active: LS.get('vpsacc_copilot_active', null), draftChatId: null, after: 0, replayUntil: 0, replayAssistantThroughSeq: 0, pollTimer: null, polling: false, loaded: false, chatLoadSeq: 0,
   chatSelectionMode: false, selectedChatIds: new Set(), chatQuery: '', chatPressTimer: null, chatPressStart: null, suppressChatClickId: null, chatClickSuppressTimer: null, bulkDeletingChats: false,
   chatDeletionSyncTimer: null,
   assistantNode: null, assistantText: '', assistantRawText: '', assistantSegment: null, currentEventSeq: 0, activities: new Map(), workDrawer: null, workList: null, commandStates: new Map(),

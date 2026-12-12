@@ -451,7 +451,8 @@ async function refreshCopilotChatCache(id) {
   void cacheCopilotChatImages(chat);
 }
 async function copilotPoll() {
-  if (CP.polling || S.view !== 'copilot' || CP.screen !== 'chat' || !CP.active) return;
+  if (CP.polling || S.view !== 'copilot' || CP.screen !== 'chat' || !CP.active ||
+      CP.active === CP.draftChatId) return;
   CP.polling = true;
   const id = CP.active;
   try {

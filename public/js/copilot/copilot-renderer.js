@@ -5,8 +5,9 @@ function setActiveCopilotChat(id) {
     renderCopilotPendingFiles();
     revokeCopilotFileUrls();
   }
+  if (CP.draftChatId && CP.draftChatId !== next) CP.draftChatId = null;
   CP.active = next;
-  if (CP.active) LS.set('vpsacc_copilot_active', CP.active);
+  if (CP.active && CP.active !== CP.draftChatId) LS.set('vpsacc_copilot_active', CP.active);
   else LS.del('vpsacc_copilot_active');
 }
 

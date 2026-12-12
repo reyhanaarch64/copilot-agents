@@ -248,10 +248,21 @@ async function uploadCopilotFiles(event) {
   const selected = [...input.files];
   input.value = '';
   if (!selected.length || !CP.active || CP.uploadingFiles || CP.busy) return;
-  const chatId = CP.active;
+  let chatId = CP.active;
   CP.uploadingFiles = true;
   renderCopilotPendingFiles();
   updateCopilotControls();
+  if (chatId === CP.draftChatId) {
+    try {
+      chatId = await ensureCopilotDraftChatPersisted();
+    } catch (error) {
+      CP.uploadingFiles = false;
+      renderCopilotPendingFiles();
+      updateCopilotControls();
+      toast(error.message || 'chat baru gagal dibuat', 'err');
+      return;
+    }
+  }
   let uploadedCount = 0;
   const errors = [];
   for (const selectedFile of selected) {

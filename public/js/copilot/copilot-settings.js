@@ -1,7 +1,8 @@
 function updateCopilotControls() {
   const chat = CP.chats.find(x => x.id === CP.active);
-  $('#copilotTitle').textContent = chat ? chat.title || 'Chat baru' : 'Pilih atau buat chat';
-  const chatOpen = CP.screen === 'chat' && !!chat;
+  const isDraft = CP.active && CP.active === CP.draftChatId;
+  $('#copilotTitle').textContent = chat ? chat.title || 'Chat baru' : isDraft ? 'Chat baru' : 'Pilih atau buat chat';
+  const chatOpen = CP.screen === 'chat' && (!!chat || isDraft);
   const isRunning = !!chat?.running;
   const isStopping = !!chat?.stopping || CP.stoppingChatId === CP.active;
   const send = $('#copilotSend');
